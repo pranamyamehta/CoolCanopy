@@ -1,0 +1,128 @@
+"""Run the optional branch contract test with TEST_MAP_REPOSITORY set."""
+
+import math
+import os
+from datetime import date, timedelta
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+from . import releases
+from .main import ROOT, create_app
+from .maps import METRICS, Snapshot, read
+from .raster import EARLY, change
+
+
+def test_failed_download_preserves_pointer(tmp_path):
+    marker = tmp_path / "latest.json"
+    marker.write_text('{"release":"previous"}')
+    before = marker.read_bytes()
+    with patch.object(releases, "git", side_effect=TimeoutError):
+        assert not releases.refresh(tmp_path, ROOT / "config", [], "offline")
+    assert marker.read_bytes() == before
+    assert (tmp_path / ".sync-failed").exists()
+
+
+def test_invalid_observation_rejected(tmp_path):
+    (tmp_path / "metadata.json").write_text('{"start":"2025-01-01","end":"2026-01-01"}')
+    (tmp_path / "areas.json").write_text(
+        '[{"id":null,"temperature":{"mean":1,"recent":1,"coverage":1,"first":"2025-12-31","last":"2025-01-01"}}]'
+    )
+    with pytest.raises(ValueError, match="observation dates"):
+        releases.check_period(
+            tmp_path, {}, {"min_recent": 0.8, "min_total": 0.85}, True
+        )
+
+
+def test_missing_season_tiles_return_early(tmp_path):
+    config = ROOT / "config"
+    city = read(config / "cities.json")[0]["id"]
+    settings, wards = releases.boundaries(config, city)
+    snapshot = SimpleNamespace(folder=tmp_path, meta={"crs": settings["grid_crs"]})
+    mask = {
+        "footprint": next(iter(wards.values()))["geometry"],
+        "planted_on": "2022-01-01",
+    }
+    seasons = [(year, {"method": "per-pixel median"}) for year in ("2021", "2022")]
+    with patch("backend.raster.windows", return_value=seasons):
+        assert change(snapshot, mask) == EARLY
+
+
+@pytest.mark.skipif(
+    not os.getenv("TEST_MAP_REPOSITORY"), reason="requires published map-data branch"
+)
+def test_published_branch(tmp_path):
+    source = os.environ["TEST_MAP_REPOSITORY"]
+    config = ROOT / "config"
+    app = create_app(
+        config / "cities.json",
+        tmp_path,
+        f"sqlite:///{tmp_path / 'test.db'}",
+        source=source,
+    )
+    with TestClient(app) as client:
+        for city in app.state.cities:
+            root = "/api/v1/cities/" + city
+            layers = client.get(root + "/layers").json()
+            snapshot = Snapshot(config, tmp_path, city)
+            assert (
+                layers["release"]
+                and len(snapshot.wards) == snapshot.settings["expected_wards"]
+            )
+            for period in layers["periods"]:
+                result = client.get(
+                    root + "/areas", params={"period": period, "limit": 3690}
+                ).json()
+                assert len(result["items"]) == result["total"] == len(snapshot.wards)
+                assert result["window"]["start"] <= result["window"]["end"]
+                original = snapshot.rows(period)
+                for area in result["items"]:
+                    key = area["id"]
+                    if period == "current":
+                        detail = client.get(root + "/areas/" + key).json()
+                    for m in METRICS:
+                        values = area[m]
+                        assert values == original[key][m] and math.isfinite(
+                            values["mean"]
+                        )
+                        if period == "current":
+                            assert detail[m] == values
+                            assert date.fromisoformat(
+                                values["first"]
+                            ) <= date.fromisoformat(values["last"])
+            assert client.get(root + "/priorities").json()["total"] == len(
+                snapshot.wards
+            )
+            assert (
+                client.get(root + "/green-cover").json()["ndvi"]
+                == layers["observations"]["ndvi"]
+            )
+            for path in ("/hotspots", "/sites", "/sources", "/exports"):
+                assert client.get(root + path).status_code == 200
+            # Use published polygons as test masks only. No drive is registered.
+            seasons = layers["periods"][1:]
+            if len(seasons) >= 2:
+                planted = read(snapshot.folder / seasons[0] / "metadata.json")["end"]
+
+                day = (date.fromisoformat(planted) + timedelta(days=1)).isoformat()
+                for ward in snapshot.wards.values():
+                    mask = {"footprint": ward["geometry"], "planted_on": day}
+                    result = change(snapshot, mask)
+                    if result != EARLY:
+                        break
+                assert result["difference_in_changes_c"] == pytest.approx(
+                    result["site"]["change_c"] - result["surroundings"]["change_c"]
+                )
+                assert (
+                    change(snapshot, dict(mask, planted_on=layers["cutoff"])) == EARLY
+                )
+            # Losing network access must not discard the last verified measurements.
+            with patch.object(releases, "git", side_effect=TimeoutError):
+                assert not releases.refresh(tmp_path, config, app.state.cities, source)
+            stale = client.get(root + "/layers").json()
+            assert stale["stale"] and stale["release"] == layers["release"]
+            assert stale["last_updated"] == layers["last_updated"]
+            assert releases.refresh(tmp_path, config, app.state.cities, source)
+            assert not (tmp_path / ".sync-failed").exists()

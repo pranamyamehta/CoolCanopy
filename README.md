@@ -2,15 +2,16 @@
 
 A map-first web app for exploring urban heat, green cover and community planting drives.
 
-This scaffold connects a React interface to a FastAPI city catalogue. You can switch layers, change themes and retry failed requests. An empty map is expected until verified observations are published. Leaflet and Recharts are installed for future map and chart views. See [PLAN.md](PLAN.md) for the remaining work, including sign-in, drive moderation and weekly Earth Engine imports.
+FastAPI loads the published satellite data automatically. The website shows ward measurements, observation dates and coverage. The API also supports drive registration, review and seasonal comparisons. See [PLAN.md](PLAN.md) for the full scope.
 
 ## First run on Windows, macOS or Linux
 
-1. Install [Node.js 24 LTS](https://nodejs.org/) with npm and [uv](https://docs.astral.sh/uv/getting-started/installation/) for Python. Reopen your terminal. On Windows use Command Prompt if PowerShell blocks npm scripts.
+1. Install [Git](https://git-scm.com/downloads), [Node.js 24 LTS](https://nodejs.org/) with npm and [uv](https://docs.astral.sh/uv/getting-started/installation/) for Python. Reopen your terminal. On Windows use Command Prompt if PowerShell blocks npm scripts.
 2. Download or clone this repository. Open a terminal in the CoolCanopy folder containing package.json. In VS Code use **Terminal → New Terminal**.
-3. Check that both tools are available.
+3. Check that all three tools are available.
 
    ```sh
+   git --version
    node --version
    uv --version
    ```
@@ -28,14 +29,14 @@ This scaffold connects a React interface to a FastAPI city catalogue. You can sw
    npm run dev
    ```
 
-6. Wait for both servers to start. Open [CoolCanopy](http://127.0.0.1:5173) in your browser. The configured city and a message about missing temperature data confirm the connection. Try **Green cover** or the theme button. Press **Ctrl+C** in the terminal to stop both servers.
+6. Wait for both servers to start. Open [CoolCanopy](http://127.0.0.1:5173) in your browser. The first launch downloads the published release. Check that ward coverage appears. Try **Green cover** or the theme button. Press **Ctrl+C** in the terminal to stop both servers.
 
 ## Configuration
 
 No account, database or credentials are required. To override defaults, copy .env.example to .env in the repository root using your file manager. Restart both servers after changing configuration. Keep secrets out of Git and frontend variables.
 
 - CITY_CONFIG selects a JSON array of cities. See [config/cities.json](config/cities.json) for the format. Each city needs a unique lowercase ID, a display name and a timezone. The first city is the default.
-- GOOGLE_CLIENT_ID and ADMIN_EMAILS are reserved for future authentication. Earth Engine credentials belong in GitHub Secrets only.
+- GOOGLE_CLIENT_ID and ADMIN_EMAILS enable [Google authentication](GOOGLE_SIGN_IN.md) and administrator access. Earth Engine credentials belong in GitHub Secrets only.
 
 ## Development checks
 
@@ -49,7 +50,7 @@ Run these from the repository root in a second terminal.
 
 The frontend lives in frontend/src. Vite forwards /api to FastAPI on port 8000. Explore the [API docs](http://127.0.0.1:8000/docs) or check [city discovery](http://127.0.0.1:5173/api/v1/cities) through the proxy. A production host must also route /api to the backend.
 
-If a port is busy, stop the previous server using port 5173 or 8000 and restart. If the map service is unreachable, check the api messages in the terminal and verify CITY_CONFIG points to a readable file. After pulling dependency changes, repeat step 4.
+If port 8000 is busy, set UVICORN_PORT in the terminal before starting both servers, for example `UVICORN_PORT=8010 npm run dev` on macOS/Linux or `$env:UVICORN_PORT=8010; npm run dev` in PowerShell. If the map service is unreachable, check the api messages in the terminal and verify CITY_CONFIG points to a readable file. After pulling dependency changes, repeat step 4.
 
 ## Weekly Landsat refresh
 
@@ -88,8 +89,19 @@ Use period=current or a listed year for measurements and limit and offset for pa
 4. POST /drives/{key}/survival with revision, checked_on, inspected and living. Reports are append-only. Only full surveys get a survival percentage. Admin privileges never grant editing rights to another user's drive.
 5. The temperature endpoint selects the closest complete matching seasons before and after actual planting within a single release. It pairs valid pixel centres across years within the submitted footprint and a 150–500 metre surrounding ring. Both need at least one hectare of matched pixels and the configured seasonal coverage. The result subtracts the surrounding change from the site's change. It cannot establish causation. Missing dates, footprint or insufficient evidence return “Too early to measure”. The ring and minimum area are analysis defaults, subject to local validation.
 
-### Satellite data status
+### Automatic map updates and deployment
 
-A successful coverage-only audit does not publish measurements. Inspect a downloaded artifact without extracting it using `uv run python -m pipeline.report coverage-audit.zip`. Future workflow runs also write dates, recent and total coverage, older and missing shares, and minimum ward coverage to the run summary. Follow [the release procedure](LANDSAT.md) to calibrate thresholds and sync a published map-data branch to data/. Without data/latest.json the API exposes real ward boundaries, empty layer metadata and explicit unavailability for satellite-dependent requests. Never rename an audit into a published release.
+The local and hosted FastAPI app use the same startup process. The first launch fetches the public map-data branch from [the configured repository](config/map-source.json). Every 15 minutes the service checks for a new commit. It validates city boundaries, periods, coverage, measurement dates, ward rankings and tile checksums before switching the release pointer. A failed sync leaves the prior data and update time intact, marks the data stale and retries in one minute. An upstream failure marker also marks the retained release stale. A cached startup serves immediately while checking for changes.
+
+1. Install Git, Python 3.11+ and uv on the backend host. Allow outbound HTTPS to GitHub. Include the backend and config directories, pyproject.toml and uv.lock. Run `uv sync --locked --no-dev`.
+2. Set MAP_DATA_DIR to a dedicated, writable persistent directory outside the public web root. It defaults to data/ in the project. Allow room for the staged clone and two releases. Use a separate cache per replica unless the shared filesystem supports file locking and atomic renames. No GitHub token or Earth Engine key is required.
+3. Configure DATABASE_URL and the Google variables. Start `uv run --no-sync uvicorn backend.main:app --host 0.0.0.0 --port 8000` using the host's required port. Keep ASGI lifespan enabled. Use a running service for periodic checks.
+4. Build the frontend with `npm ci` and `npm run build`. Serve frontend/dist over HTTPS and proxy /api to the backend. Check /layers for the release ID, last_updated and stale flag. Current ward metrics include first and last observation dates. Seasonal responses give the composite window only.
+
+To test against the public branch, set TEST_MAP_REPOSITORY to the repository URL in config/map-source.json and run the integration tests below. This downloads a temporary copy.
+
+### Coverage audits
+
+A successful coverage-only audit does not publish measurements. Inspect a downloaded artifact without extracting it using `uv run python -m pipeline.report coverage-audit.zip`. Future workflow runs also write dates, recent and total coverage, older and missing shares, and minimum ward coverage to the run summary. Follow [the release procedure](LANDSAT.md) to review thresholds and publish a map-data branch. Without data/latest.json the API exposes real ward boundaries, empty layer metadata and explicit unavailability for satellite-dependent requests. Never rename an audit into a published release.
 
 For integration tests run `uv run --locked --group pipeline python -m pytest backend pipeline`. The drive tests use temporary SQLite by default. Set TEST_DATABASE_URL only to a disposable PostgreSQL database for service tests. Tests write isolated test records there. The built-in write and export limit is per client IP per process. Configure trusted forwarding and shared rate limits at the edge when deploying multiple workers.

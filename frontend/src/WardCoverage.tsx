@@ -2,7 +2,13 @@ import { useState } from "react";
 import { TriangleAlert } from "lucide-react";
 import { Button } from "./components/ui/button";
 
-type Metric = { coverage: number; recent?: number; mean: number | null };
+type Metric = {
+  first?: string;
+  last?: string;
+  coverage: number;
+  recent?: number;
+  mean: number | null;
+};
 type Ward = {
   id: string;
   name: string;
@@ -13,6 +19,7 @@ type Ward = {
 };
 export type Publication = {
   periods: string[];
+  window?: { start: string; end: string };
   last_updated: string;
   stale: boolean;
   wards: Ward[];
@@ -89,6 +96,11 @@ export function WardCoverage({
           ))}
         </select>
       </div>
+      {!current && data.window && (
+        <p className="text-sm">
+          Season {data.window.start} – {data.window.end}
+        </p>
+      )}
       {data.stale && (
         <p role="alert" className="font-bold mt-2">
           Data may be out of date. Showing the last verified release.
@@ -126,7 +138,8 @@ export function WardCoverage({
         className="mt-2 max-h-[48svh] overflow-y-auto divide-y divide-current/15 border-t border-current/15"
       >
         {wards.map(({ ward, total, recent, partial }) => {
-          const mean = (heat ? ward.temperature : ward.ndvi)?.mean;
+          const metric = heat ? ward.temperature : ward.ndvi;
+          const mean = metric?.mean;
           return (
             <li
               key={ward.id}
@@ -158,6 +171,12 @@ export function WardCoverage({
                       ? mean.toFixed(1) + " °C"
                       : mean.toFixed(3)}
                 </div>
+                {current && metric?.first && metric.last && (
+                  <div className="text-xs">
+                    Observed {metric.first}
+                    {metric.last !== metric.first && " – " + metric.last}
+                  </div>
+                )}
                 <div>
                   {current ? "Total" : "Season"} {percent(total)}
                   {current && " · Last 90 days " + percent(recent)}

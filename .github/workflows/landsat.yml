@@ -103,7 +103,7 @@ jobs:
           JOB_RESULT: ${{ job.status }}
         run: |
           if [[ "$PUBLISH_RESULT" == success ]]; then
-            echo "### Published a validated snapshot to map-data. Sync it to the app before serving it." >> "$GITHUB_STEP_SUMMARY"
+            echo "### Published a validated snapshot to map-data. FastAPI checks for releases automatically." >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$AUDIT" == true && "$JOB_RESULT" == success ]]; then
             message="Audit only. No map published. Coverage was measured without testing publication limits. Review the report and configure approved limits before running with Measure coverage only unchecked."
             echo "::warning title=No map published::$message"

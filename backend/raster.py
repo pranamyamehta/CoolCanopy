@@ -78,6 +78,13 @@ def windows(folder, meta, planted):
 def change(snapshot, drive):
     if not snapshot.folder or not drive.get("planted_on") or not drive.get("footprint"):
         return EARLY
+    try:
+        return compare_seasons(snapshot, drive)
+    except (FileNotFoundError, rasterio.errors.RasterioIOError):
+        return EARLY
+
+
+def compare_seasons(snapshot, drive):
     pair = windows(
         snapshot.folder, snapshot.meta, date.fromisoformat(drive["planted_on"])
     )
@@ -87,18 +94,34 @@ def change(snapshot, drive):
     site = shape(transform_geom("EPSG:4326", crs, drive["footprint"]))
     ring = site.buffer(500).difference(site.buffer(150))
     zones = {"site": site, "surroundings": ring}
-    folders = [snapshot.folder[p] for p, _ in pair]
+    folders = [snapshot.folder / p for p, _ in pair]
     totals = {name: np.zeros(4) for name in zones}
-    for tile in json.loads((folders[0] / "tiles.json").read_bytes()):
+    tiles = json.loads((folders[0] / "tiles.json").read_bytes())
+    other = json.loads((folders[1] / "tiles.json").read_bytes())
+    if {t["file"]: t["bounds"] for t in tiles} != {
+        t["file"]: t["bounds"] for t in other
+    }:
+        return EARLY
+    for tile in tiles:
         if not box(*tile["bounds"]).intersects(site.buffer(500)):
             continue
         arrays = []
+        transform = None
         for folder in folders:
             path = folder / tile["file"]
             if not path.exists():
                 return EARLY
             with rasterio.open(path) as src:
-                if src.crs.to_string() != crs or list(src.bounds) != tile["bounds"]:
+                if (
+                    src.crs is None
+                    or src.crs.to_string() != crs
+                    or list(src.bounds) != tile["bounds"]
+                    or "temperature" not in src.descriptions
+                    or (
+                        arrays
+                        and (src.transform != transform or src.shape != arrays[0].shape)
+                    )
+                ):
                     return EARLY
                 arrays.append(
                     src.read(

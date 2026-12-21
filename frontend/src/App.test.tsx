@@ -70,7 +70,13 @@ it("flags either metric below 90% and distinguishes recent and seasonal gaps", a
     stale: true,
     last_updated: "2026-01-01",
   };
-  const metric = { coverage: 0.9, recent: 0.9, mean: null };
+  const metric = {
+    first: "2025-12-01",
+    last: "2025-12-28",
+    coverage: 0.9,
+    recent: 0.9,
+    mean: null,
+  };
   const ward = { id: "a", name: "A", temperature: metric, ndvi: metric };
   const items = [
     ward,
@@ -96,11 +102,13 @@ it("flags either metric below 90% and distinguishes recent and seasonal gaps", a
         Response.json({
           release: "test",
           total: 1,
+          window: { start: "2021-03-01", end: "2021-05-31" },
           items: [{ ...ward, ndvi: { ...metric, coverage: 0.75 } }],
         }),
       ),
   );
   render(<App />);
+  await screen.findAllByText("Observed 2025-12-01 – 2025-12-28");
   await screen.findByText("Total 90% · Last 90 days <90%");
   expect(screen.getAllByText("partial data")).toHaveLength(1);
   expect(screen.getByRole("alert").textContent).toContain(
@@ -112,6 +120,8 @@ it("flags either metric below 90% and distinguishes recent and seasonal gaps", a
     target: { value: "2021" },
   });
   await screen.findByText("Season 75%");
+  expect(screen.getByText("Season 2021-03-01 – 2021-05-31")).toBeTruthy();
+  expect(screen.queryByText(/Observed /)).toBeNull();
   expect(screen.getByText("partial data")).toBeTruthy();
   expect(screen.queryByText(/Last 90 days/)).toBeNull();
 });
