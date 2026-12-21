@@ -214,3 +214,23 @@ def test_nodata_is_transparent(tmp_path):
     y = int((1 - math.asinh(math.tan(math.radians(center.y))) / math.pi) * 2048)
     png = render(tmp_path, "temperature", 12, x, y, {"crs": crs})
     assert Image.open(io.BytesIO(png)).getchannel("A").getbbox() is None
+
+
+def test_versioned_ward_map(api):
+    from shapely.geometry import Point, shape
+
+    from .maps import boundaries
+
+    client, root = api
+    settings, wards = boundaries(client.app.state.config, root.split("/")[-1])
+    assert client.get(root + "/ward-map?version=old").status_code == 409
+    response = client.get(
+        root + "/ward-map", params={"version": settings["wards"]["sha256"]}
+    )
+    features = response.json()["features"]
+    assert len(features) == len(wards)
+    for feature in features:
+        key = feature["properties"]["id"]
+        assert feature["geometry"] == wards[key]["geometry"]
+        lat, lon = feature["properties"]["anchor"]
+        assert shape(feature["geometry"]).covers(Point(lon, lat))

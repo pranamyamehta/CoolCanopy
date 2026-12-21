@@ -9,7 +9,8 @@ type Metric = {
   recent?: number;
   mean: number | null;
 };
-type Ward = {
+export type Ward = {
+  aliases?: string[];
   id: string;
   name: string;
   corporation?: string;
@@ -19,6 +20,13 @@ type Ward = {
 };
 export type Publication = {
   periods: string[];
+  city: string;
+  base: string;
+  release: string;
+  boundary_version: string;
+  boundary_source: string;
+  municipality: Ward;
+  sources: { url: string; licence: string; collection: string }[];
   window?: { start: string; end: string };
   last_updated: string;
   stale: boolean;
@@ -29,7 +37,7 @@ function minimum(a?: number, b?: number) {
   return a == null || b == null ? null : Math.min(a, b);
 }
 
-function percent(value: number | null) {
+export function percent(value: number | null) {
   if (value === null) return "Unavailable";
   if (value < 0.9 && value >= 0.89995) return "<90%";
   if (value < 1 && value >= 0.99995) return ">99.99%";
