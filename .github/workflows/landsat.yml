@@ -1,0 +1,95 @@
+name: Refresh Landsat
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      audit:
+        description: Measure coverage only
+        type: boolean
+        default: false
+      cutoff:
+        description: Historical audit cutoff (YYYY-MM-DD, optional)
+        type: string
+        required: false
+concurrency:
+  group: landsat-publication
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  refresh:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.12'
+      - run: |
+          uv sync --locked --group pipeline
+          uv run --locked --group pipeline python -m pytest backend pipeline
+      - name: Generate and verify
+        env:
+          EE_SERVICE_ACCOUNT_JSON: ${{ secrets.EE_SERVICE_ACCOUNT_JSON }}
+          AUDIT: ${{ inputs.audit }}
+          CUTOFF: ${{ inputs.cutoff }}
+        run: |
+          args=()
+          if [[ "$AUDIT" == true ]]; then args+=(--audit); fi
+          if [[ -n "$CUTOFF" ]]; then args+=(--cutoff "$CUTOFF"); fi
+          uv run --locked --group pipeline python -m pipeline.build "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: inputs.audit
+        with:
+          name: coverage-audit
+          path: coverage-audit/
+          if-no-files-found: error
+      - name: Publish complete snapshot
+        if: success() && !inputs.audit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -s data/latest.json
+          git init -b map-data data
+          cd data
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          gh auth setup-git
+          if [[ -n "$(git ls-remote origin refs/heads/map-data)" ]]; then
+            git fetch --depth=1 origin refs/heads/map-data
+            git reset --mixed FETCH_HEAD
+          fi
+          git add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Validated Landsat release $GITHUB_RUN_ID"
+          git push origin HEAD:refs/heads/map-data
+      - name: Notify owner
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ vars.ALERT_GITHUB_USER || github.repository_owner }}
+          MODE: ${{ inputs.audit && 'audit' || 'refresh' }}
+        run: |
+          details="See workflow logs for the failed step."
+          if [[ -f refresh-error.txt ]]; then details=$(cat refresh-error.txt); fi
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "Landsat $MODE failed ($GITHUB_RUN_ID)" \
+            --body "@$OWNER $details Run details at $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Check the last good release before retrying."
+      - name: Mark retained snapshot stale
+        if: failure() && !inputs.audit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh auth setup-git
+          if [[ -n "$(git ls-remote origin refs/heads/map-data)" ]]; then
+            git clone --depth=1 --branch map-data "https://github.com/$GITHUB_REPOSITORY.git" "$RUNNER_TEMP/retained"
+            cd "$RUNNER_TEMP/retained"
+            date -u '+{"failed":"%Y-%m-%dT%H:%M:%SZ"}' > failure.json
+            git add failure.json
+            git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Record failed refresh $GITHUB_RUN_ID"
+            git push origin HEAD:refs/heads/map-data
+          fi
