@@ -1,0 +1,72 @@
+@import "tailwindcss";
+body {
+  font-family: "Manrope Variable", sans-serif;
+}
+#root > div {
+  --surface: #fff;
+  --accent: #10664e;
+  --canvas: #eff5eb;
+  --line: #628c71;
+  color: #133b30;
+  background: var(--surface);
+}
+#root > .night {
+  --surface: #142922;
+  --accent: #a5e9be;
+  --canvas: #0e211c;
+  --line: #7ca997;
+  color: #edfff5;
+  color-scheme: dark;
+}
+main {
+  min-height: calc(100svh - 4.5rem);
+  background: var(--canvas);
+  overflow: hidden;
+}
+main:before,
+main:after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 100vw;
+  height: 120%;
+  border-radius: 40% 60% 45% 55%;
+  background: repeating-radial-gradient(
+    ellipse closest-side,
+    var(--line),
+    transparent 1.6px,
+    transparent 20px
+  );
+  opacity: 0.23;
+  mask-image: radial-gradient(closest-side, black 65%, transparent);
+  transform: rotate(-32deg);
+}
+main:before {
+  left: -61%;
+  bottom: -45%;
+}
+main:after {
+  right: -57%;
+  top: -40%;
+}
+.brand {
+  display: grid;
+  place-items: center;
+  width: 37px;
+  height: 37px;
+  border-radius: 14px;
+  background: var(--accent);
+  color: var(--surface);
+}
+.panel,
+dialog {
+  color: inherit;
+  background: var(--surface);
+  box-shadow:
+    0 3px 15px #15372214,
+    0 0 0 1px #73897526;
+}
+p {
+  opacity: 0.85;
+  line-height: 1.65;
+}
