@@ -1,4 +1,5 @@
 {
+  "grid_crs": "EPSG:32643",
   "municipality": {
     "file": "boundaries/gba-municipality.geojson",
     "url": "https://data.bharatlas.com/admin/wards-bengaluru-gba/wards_bengaluru_gba.a181f1d8.geojson",

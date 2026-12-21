@@ -28,7 +28,6 @@ from shapely.geometry import shape
 
 from . import landsat as ls
 
-CRS = "EPSG:6933"
 STEP = ls.SIZE * ls.RES
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -54,7 +53,7 @@ class Source(BaseModel):
             date.fromisoformat(value + "-01" if len(value) == 7 else value)
         return value
 
-    def read(self):
+    def read(self, crs):
         path = ROOT / "config" / self.file
         if not self.verified_open or not path.resolve().is_relative_to(ROOT / "config"):
             raise ls.SetupError("Verify the open licence and config file path")
@@ -74,7 +73,7 @@ class Source(BaseModel):
                 "MultiPolygon",
             ):
                 raise ls.SetupError(f"Invalid source polygon in {self.file}")
-            polygon = shape(transform_geom("EPSG:4326", CRS, geometry))
+            polygon = shape(transform_geom("EPSG:4326", crs, geometry))
             # Projection can collapse extremely short segments. Only accept
             # re-noding when the projected area is unchanged to one part per trillion (1 mm² floor).
             if not polygon.is_valid:
@@ -98,6 +97,8 @@ class Source(BaseModel):
 
 
 class Settings(BaseModel):
+    # WGS84 UTM zones 1–60, north or south. The analysis grid uses metres.
+    grid_crs: str = Field(pattern=r"^EPSG:32[67](0[1-9]|[1-5][0-9]|60)$")
     municipality: Source
     wards: Source
     expected_wards: int | None = Field(default=None, gt=0)
@@ -154,8 +155,8 @@ def load_settings(path, audit):
 
 
 def geometry(settings):
-    city = union_all([g for _, g in settings.municipality.read()])
-    wards = settings.wards.read()
+    city = union_all([g for _, g in settings.municipality.read(settings.grid_crs)])
+    wards = settings.wards.read(settings.grid_crs)
     if settings.expected_wards and len(wards) != settings.expected_wards:
         raise ls.SetupError(
             f"Expected {settings.expected_wards} wards but found {len(wards)}. Check {settings.wards.file}."
@@ -255,14 +256,14 @@ def summarize(rows, metric, counts, sums, recent, earliest, latest, total, curre
         row[metric] = info
 
 
-def save_tile(path, transform, bands):
+def save_tile(path, transform, bands, crs):
     with rasterio.open(
         path,
         "w",
         driver="GTiff",
         width=ls.SIZE,
         height=ls.SIZE,
-        crs=CRS,
+        crs=crs,
         transform=transform,
         count=len(bands),
         dtype="float32",
@@ -285,11 +286,11 @@ def fallback_mask(days, stop):
     return (stop - ls.EPOCH).days - 1 - days > 90
 
 
-def period(folder, city, polygons, areas, window, tz):
+def period(folder, city, polygons, areas, window, tz, crs):
     name, first, stop = window
     current = name == "current"
     folder.mkdir()
-    bounds = shape(transform_geom(CRS, "EPSG:4326", city.__geo_interface__)).bounds
+    bounds = shape(transform_geom(crs, "EPSG:4326", city.__geo_interface__)).bounds
     image, ids = ls.query(bounds, first, stop, current, tz)
     rows = [{"id": None, "name": "Municipality"}] + [a.copy() for a in areas]
     size = len(rows)
@@ -306,7 +307,7 @@ def period(folder, city, polygons, areas, window, tz):
     }
     files = []
     for x, y, labels, transform in grid(city, polygons):
-        tile = ls.pixels(image, CRS, x, y)
+        tile = ls.pixels(image, crs, x, y)
 
         def count(mask, weights=None, labels=labels):
             out = np.bincount(labels[mask], weights=weights, minlength=size)
@@ -351,7 +352,7 @@ def period(folder, city, polygons, areas, window, tz):
                 ]:
                     bands[metric + suffix] = np.where(valid, array, -9999)
         path = folder / f"{x}_{y}.tif"
-        save_tile(path, transform, bands)
+        save_tile(path, transform, bands, crs)
         files.append(
             {
                 "file": path.name,
@@ -396,7 +397,7 @@ def site_rankings(folder, settings, boundary):
     excluded = []
     tiles = json.loads((folder / "tiles.json").read_bytes())
     seen = set()
-    for props, polygon in settings.sites.read():
+    for props, polygon in settings.sites.read(settings.grid_crs):
         identifier = str(props["id"])
         if (
             identifier in seen
@@ -462,7 +463,9 @@ def build(city, base, audit, cutoff):
     for window in windows:
         name = window[0]
         print(key, name, flush=True)
-        rows, details = period(base / name, boundary, wards, areas, window, tz)
+        rows, details = period(
+            base / name, boundary, wards, areas, window, tz, settings.grid_crs
+        )
         if not audit:
             validate(rows, settings, name == "current")
             if name == "current":
@@ -478,7 +481,7 @@ def build(city, base, audit, cutoff):
             "cutoff": str(cutoff),
             "config": settings.model_dump(mode="json"),
             "periods": [w[0] for w in windows],
-            "crs": CRS,
+            "crs": settings.grid_crs,
             "pixel_metres": ls.RES,
             "sources": [
                 {
