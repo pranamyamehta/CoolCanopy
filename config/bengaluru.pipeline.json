@@ -1,9 +1,30 @@
 {
-  "municipality": null,
-  "wards": null,
+  "municipality": {
+    "file": "boundaries/gba-municipality.geojson",
+    "url": "https://data.bharatlas.com/admin/wards-bengaluru-gba/wards_bengaluru_gba.a181f1d8.geojson",
+    "publisher": "OpenCity / Oorvani Foundation via Bharatlas",
+    "licence": "CC0-1.0 (Bharatlas catalogue)",
+    "vintage": "2025-12",
+    "retrieved": "2026-12-21",
+    "sha256": "9d3964e555184a0d956871bcfc3d5a04957414aee69fc489747e314133a1fa5a",
+    "verified_open": true,
+    "method": "Union of the 369 final GBA wards"
+  },
+  "wards": {
+    "file": "boundaries/gba-wards.geojson",
+    "url": "https://data.bharatlas.com/admin/wards-bengaluru-gba/wards_bengaluru_gba.a181f1d8.geojson",
+    "publisher": "OpenCity / Oorvani Foundation via Bharatlas",
+    "licence": "CC0-1.0 (Bharatlas catalogue)",
+    "vintage": "2025-12",
+    "retrieved": "2026-12-21",
+    "sha256": "80b98d836cf13e675a39a61fe06019e312dd421f098343de34d209e2da61b743",
+    "verified_open": true,
+    "method": "Final GBA ward polygons, crossing segments noded"
+  },
+  "expected_wards": 369,
   "sites": null,
-  "season_start": null,
-  "season_end": null,
+  "season_start": "03-01",
+  "season_end": "05-31",
   "min_recent": null,
   "min_total": null,
   "min_season": null

@@ -12,11 +12,18 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 import rasterio
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    Field,
+    HttpUrl,
+    ValidationError,
+    field_validator,
+)
 from rasterio.features import rasterize
 from rasterio.transform import from_origin
 from rasterio.warp import transform_geom
-from shapely import box, union_all
+from shapely import box, get_parts, make_valid, union_all
 from shapely.geometry import shape
 
 from . import landsat as ls
@@ -31,30 +38,61 @@ class Source(BaseModel):
     url: HttpUrl
     publisher: str = Field(min_length=1)
     licence: str = Field(min_length=1)
-    effective: date
+    vintage: date | str = Field(validation_alias=AliasChoices("vintage", "effective"))
+
+    method: str | None = None
     retrieved: date
     sha256: str = Field(pattern="^[a-f0-9]{64}$")
-    verified_open_official: bool
+    verified_open: bool = Field(
+        validation_alias=AliasChoices("verified_open", "verified_open_official")
+    )
+
+    @field_validator("vintage")
+    @classmethod
+    def validate_vintage(cls, value):
+        if isinstance(value, str):
+            date.fromisoformat(value + "-01" if len(value) == 7 else value)
+        return value
 
     def read(self):
         path = ROOT / "config" / self.file
-        if not self.verified_open_official or not path.resolve().is_relative_to(
-            ROOT / "config"
-        ):
-            raise ValueError("Verify open official source and path")
+        if not self.verified_open or not path.resolve().is_relative_to(ROOT / "config"):
+            raise ls.SetupError("Verify the open licence and config file path")
+        if not path.is_file():
+            raise ls.SetupError(
+                f"Missing boundary file config/{self.file}. See LANDSAT.md."
+            )
         raw = path.read_bytes()
         if hashlib.sha256(raw).hexdigest() != self.sha256:
-            raise ValueError(f"Boundary checksum changed: {self.file}")
+            raise ls.SetupError(f"Boundary checksum changed: {self.file}")
         result = []
         for feature in json.loads(raw)["features"]:
             geometry = feature["geometry"]
+            original = shape(geometry)
+            if not original.is_valid or original.geom_type not in (
+                "Polygon",
+                "MultiPolygon",
+            ):
+                raise ls.SetupError(f"Invalid source polygon in {self.file}")
             polygon = shape(transform_geom("EPSG:4326", CRS, geometry))
+            # Projection can collapse extremely short segments. Only accept
+            # re-noding when the projected area is unchanged to one part per trillion (1 mm² floor).
+            if not polygon.is_valid:
+                fixed = union_all(
+                    [
+                        part
+                        for part in get_parts(make_valid(polygon))
+                        if part.geom_type in ("Polygon", "MultiPolygon")
+                    ]
+                )
+                if math.isclose(fixed.area, polygon.area, rel_tol=1e-12, abs_tol=1e-6):
+                    polygon = fixed
             if (
                 polygon.geom_type not in ("Polygon", "MultiPolygon")
                 or polygon.is_empty
                 or not polygon.is_valid
             ):
-                raise ValueError(f"Invalid polygon in {self.file}")
+                raise ls.SetupError(f"Invalid polygon in {self.file}")
             result.append((feature["properties"], polygon))
         return result
 
@@ -62,17 +100,66 @@ class Source(BaseModel):
 class Settings(BaseModel):
     municipality: Source
     wards: Source
+    expected_wards: int | None = Field(default=None, gt=0)
     sites: Source | None = None
     season_start: str
     season_end: str
-    min_recent: float | None = Field(gt=0, le=1)
-    min_total: float | None = Field(gt=0, le=1)
-    min_season: float | None = Field(gt=0, le=1)
+    min_recent: float | None = Field(default=None, gt=0, le=1)
+    min_total: float | None = Field(default=None, gt=0, le=1)
+    min_season: float | None = Field(default=None, gt=0, le=1)
+
+
+def load_settings(path, audit):
+    if not path.is_file():
+        raise ls.SetupError(
+            f"Missing {path.name}. Add the city settings described in LANDSAT.md."
+        )
+    try:
+        settings = Settings.model_validate_json(path.read_bytes())
+    except ValidationError as exc:
+        errors = []
+        for error in exc.errors(include_input=False):
+            field = ".".join(map(str, error["loc"])) or "JSON"
+            errors.append(f"{field} ({error['msg']})")
+        raise ls.SetupError(
+            f"{path.name} needs valid values for "
+            + ", ".join(errors)
+            + ". See LANDSAT.md for the boundary files and settings."
+        ) from None
+    for name in ("season_start", "season_end"):
+        value = getattr(settings, name)
+        try:
+            date.fromisoformat("2021-" + value)
+        except ValueError:
+            raise ls.SetupError(
+                f"{path.name}: set {name} to a valid MM-DD date every year."
+            ) from None
+    if (
+        settings.min_recent
+        and settings.min_total
+        and settings.min_recent > settings.min_total
+    ):
+        raise ls.SetupError(f"{path.name}: min_recent cannot exceed min_total.")
+    missing = [
+        name
+        for name in ("min_recent", "min_total", "min_season")
+        if getattr(settings, name) is None
+    ]
+    if missing and not audit:
+        raise ls.SetupError(
+            f"{path.name} needs coverage limits before publishing: {', '.join(missing)}. "
+            "Run Refresh Landsat with 'Measure coverage only' checked, then set the limits from the audit. See LANDSAT.md."
+        )
+    return settings
 
 
 def geometry(settings):
     city = union_all([g for _, g in settings.municipality.read()])
     wards = settings.wards.read()
+    if settings.expected_wards and len(wards) != settings.expected_wards:
+        raise ls.SetupError(
+            f"Expected {settings.expected_wards} wards but found {len(wards)}. Check {settings.wards.file}."
+        )
     polygons = [g for _, g in wards]
     merged = union_all(polygons)
     if (
@@ -81,12 +168,12 @@ def geometry(settings):
         or abs(sum(g.area for g in polygons) - merged.area) > 1
         or city.symmetric_difference(merged).area > 1
     ):
-        raise ValueError("Check municipal extent, ward gaps and overlaps")
+        raise ls.SetupError("Check municipal extent, ward gaps and overlaps")
     areas = [{"id": str(p["id"]), "name": p["name"]} for p, _ in wards]
     if len({a["id"] for a in areas}) != len(areas) or any(
         not a["name"] or a["id"] in ("", "None") for a in areas
     ):
-        raise ValueError("Missing or duplicate ward identifiers")
+        raise ls.SetupError("Missing or duplicate ward identifiers")
     return city, polygons, areas
 
 
@@ -368,15 +455,7 @@ def build(city, base, audit, cutoff):
     cutoff = cutoff or today
     if cutoff > today:
         raise ValueError("Future cutoff")
-    settings = Settings.model_validate_json(
-        (ROOT / "config" / f"{key}.pipeline.json").read_bytes()
-    )
-    if not audit and None in (
-        settings.min_total,
-        settings.min_recent,
-        settings.min_season,
-    ):
-        raise ValueError("Calibrate coverage thresholds before publishing")
+    settings = load_settings(ROOT / "config" / f"{key}.pipeline.json", audit)
     boundary, wards, areas = geometry(settings)
     windows = list(ls.windows(cutoff, settings.season_start, settings.season_end))
     ls.initialize()
@@ -445,7 +524,8 @@ def _stage(root, cities, audit, cutoff):
             if __name__ == "__main__" and os.getenv("GITHUB_ACTIONS") == "true":
                 reason = (
                     str(error)
-                    if str(error).startswith("Poor coverage")
+                    if isinstance(error, ls.SetupError)
+                    or str(error).startswith("Poor coverage")
                     else type(error).__name__
                 )
                 (ROOT / "refresh-error.txt").write_text(
@@ -480,9 +560,12 @@ if __name__ == "__main__":
     cities = [city.model_dump() for city in configured]
     if not cities or len({c["id"] for c in cities}) != len(cities):
         raise ValueError("Require unique cities")
-    publish(
-        ROOT / ("coverage-audit" if args.audit else "data"),
-        cities,
-        args.audit,
-        args.cutoff,
-    )
+    try:
+        publish(
+            ROOT / ("coverage-audit" if args.audit else "data"),
+            cities,
+            args.audit,
+            args.cutoff,
+        )
+    except ls.SetupError as error:
+        parser.exit(1, f"Refresh stopped. {error}\n")

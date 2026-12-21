@@ -19,12 +19,27 @@ retry_request = retry(
 )
 
 
+class SetupError(ValueError):
+    """Safe, actionable text for the workflow log and notification."""
+
+
 def initialize():
     key = os.getenv("EE_SERVICE_ACCOUNT_JSON")
     if not key:
-        raise ValueError("Missing EE_SERVICE_ACCOUNT_JSON")
-    account = json.loads(key)
-    credentials = ee.ServiceAccountCredentials(account["client_email"], key_data=key)
+        raise SetupError(
+            "Add EE_SERVICE_ACCOUNT_JSON under GitHub Settings → Secrets and variables → Actions. See LANDSAT.md."
+        )
+    try:
+        account = json.loads(key)
+        if account["type"] != "service_account" or not account["project_id"]:
+            raise ValueError
+        credentials = ee.ServiceAccountCredentials(
+            account["client_email"], key_data=key
+        )
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise SetupError(
+            "Replace EE_SERVICE_ACCOUNT_JSON with the complete service account JSON key. See LANDSAT.md."
+        ) from None
     ee.Initialize(credentials, project=account["project_id"])
     ee.data.setMaxRetries(2)
 
