@@ -19,3 +19,6 @@ Thumbs.db
 
 /data/
 /coverage-audit/
+
+*.sqlite3*
+coverage-audit*.zip

@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       audit:
-        description: Measure coverage only
+        description: Measure coverage only (audit — no map publication)
         type: boolean
         default: true
       cutoff:
@@ -18,6 +18,16 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  wrong-branch:
+    if: github.ref_name != github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Explain skipped refresh
+        run: |
+          echo "::error::No map published. Start a new run on the repository default branch."
+          exit 1
+
   refresh:
     if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
@@ -45,6 +55,19 @@ jobs:
           if [[ "$AUDIT" == true ]]; then args+=(--audit); fi
           if [[ -n "$CUTOFF" ]]; then args+=(--cutoff "$CUTOFF"); fi
           uv run --locked --group pipeline python -m pipeline.build "${args[@]}"
+      - name: Report observation dates and coverage
+        env:
+          SOURCE: ${{ inputs.audit && 'coverage-audit' || 'data' }}
+        run: |
+          python3 -m pipeline.report "$SOURCE" > coverage-report.md
+          cat coverage-report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload small coverage report
+        if: inputs.audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage-report.md
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: inputs.audit
         with:
@@ -52,11 +75,15 @@ jobs:
           path: coverage-audit/
           if-no-files-found: error
       - name: Publish complete snapshot
+        id: publish
         if: success() && !inputs.audit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test -s data/latest.json
+          if [[ ! -s data/latest.json ]]; then
+            echo "::error::No map published. The pipeline did not create data/latest.json."
+            exit 1
+          fi
           git init -b map-data data
           cd data
           git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
@@ -68,6 +95,25 @@ jobs:
           git add -A
           git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Validated Landsat release $GITHUB_RUN_ID"
           git push origin HEAD:refs/heads/map-data
+      - name: Confirm publication outcome
+        if: always()
+        env:
+          AUDIT: ${{ inputs.audit }}
+          PUBLISH_RESULT: ${{ steps.publish.outcome }}
+          JOB_RESULT: ${{ job.status }}
+        run: |
+          if [[ "$PUBLISH_RESULT" == success ]]; then
+            echo "### Published a validated snapshot to map-data. Sync it to the app before serving it." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$AUDIT" == true && "$JOB_RESULT" == success ]]; then
+            message="Audit only. No map published. Coverage was measured without testing publication limits. Review the report and configure approved limits before running with Measure coverage only unchecked."
+            echo "::warning title=No map published::$message"
+            echo "### $message" >> "$GITHUB_STEP_SUMMARY"
+          else
+            message="Map publication was not confirmed. Check the first failed step. No audit artifact should be served as a release."
+            echo "::error title=No confirmed publication::$message"
+            echo "### $message" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
       - name: Notify owner
         if: failure()
         env:

@@ -1,13 +1,14 @@
-import json
 import os
-import re
-from datetime import UTC, datetime, timedelta
+from contextlib import asynccontextmanager
 from pathlib import Path
+from time import monotonic
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+
+from . import auth, drives, maps
 
 ROOT = Path(__file__).resolve().parents[1]
 load_dotenv(ROOT / ".env")
@@ -20,65 +21,61 @@ class City(BaseModel):
     timezone: str = Field(min_length=1)
 
 
-class Layers(BaseModel):
-    release: str | None = None
-    stale: bool = False
-    periods: list[str] = Field(default_factory=list)
-    cutoff: str | None = None
-    last_updated: str | None = None
-    layers: list[str] = Field(default_factory=list)
-
-
-def create_app(path: Path, data: Path = ROOT / "data") -> FastAPI:
+def create_app(path: Path, data: Path = ROOT / "data", database_url: str | None = None):
     cities = TypeAdapter(list[City]).validate_json(path.read_bytes())
-    ids = {city.id for city in cities}
-    if not cities or len(ids) != len(cities):
+    if not cities or len({city.id for city in cities}) != len(cities):
         raise ValueError("Configure at least one city and use unique IDs")
+    engine = drives.database(
+        database_url
+        or os.getenv("DATABASE_URL")
+        or f"sqlite:///{ROOT / 'coolcanopy.sqlite3'}"
+    )
 
-    api = FastAPI(title="CoolCanopy")
+    @asynccontextmanager
+    async def lifespan(app):
+        drives.schema.create_all(engine)
+        try:
+            yield
+        finally:
+            engine.dispose()
+
+    api = FastAPI(title="CoolCanopy", lifespan=lifespan)
+    api.state.engine = engine
+    api.state.cities = {city.id: city for city in cities}
+    api.state.data = data
+    api.state.config = path.parent
+
+    # A per-process cap for costly routes. Multi-worker deployments also need an edge limit.
+    buckets = {}
+    minute = int(monotonic() // 60)
+
+    @api.middleware("http")
+    async def privacy(request: Request, call_next):
+        nonlocal minute
+        if request.method in {"POST", "PATCH"} or request.url.path.endswith("/exports"):
+            now = int(monotonic() // 60)
+            if minute != now:
+                buckets.clear()
+                minute = now
+            key = request.client.host if request.client else "local"
+            if buckets.get(key, 0) >= 60:
+                return JSONResponse(
+                    {"detail": "Please retry in a minute"},
+                    status_code=429,
+                    headers={"Retry-After": "60"},
+                )
+            buckets[key] = buckets.get(key, 0) + 1
+        response = await call_next(request)
+        if "authorization" in request.headers or request.method != "GET":
+            response.headers["Cache-Control"] = "private, no-store"
+        return response
 
     @api.get("/api/v1/cities")
     def list_cities() -> list[City]:
         return cities
 
-    @api.get("/api/v1/cities/{city_id}/layers", response_model_exclude_unset=True)
-    def layers(city_id: str) -> Layers:
-        if city_id not in ids:
-            raise HTTPException(404, "Unknown city")
-        pointer = data / "latest.json"
-        if not pointer.is_file():
-            return Layers(last_updated=None, layers=[])
-        manifest = json.loads(pointer.read_bytes())
-        metadata = data / "releases" / manifest["release"] / city_id / "metadata.json"
-        if not metadata.exists():
-            return Layers(last_updated=None, layers=[])
-        details = json.loads(metadata.read_bytes())
-        updated = datetime.fromisoformat(manifest["last_updated"])
-        return Layers(
-            **manifest,
-            layers=["temperature", "ndvi"],
-            periods=details["periods"],
-            cutoff=details["cutoff"],
-            stale=(data / "failure.json").exists()
-            or datetime.now(UTC) - updated > timedelta(days=8),
-        )
-
-    @api.get("/api/v1/cities/{city_id}/releases/{release}/{asset:path}")
-    def download(city_id: str, release: str, asset: str):
-        pointer = data / "latest.json"
-        allowed = r"(?:metadata|rankings|sites)\.json|(?:current|[0-9]{4})/(?:(?:areas|tiles|metadata)\.json|-?[0-9]+_-?[0-9]+\.tif)"
-        if (
-            city_id not in ids
-            or not re.fullmatch(allowed, asset)
-            or not pointer.exists()
-            or release != json.loads(pointer.read_bytes())["release"]
-        ):
-            raise HTTPException(404, "Unknown release or asset")
-        file = data / "releases" / release / city_id / asset
-        if not file.is_file():
-            raise HTTPException(404, "Unknown asset")
-        return FileResponse(file)
-
+    for router in (maps.router, auth.router, drives.router):
+        api.include_router(router)
     return api
 
 

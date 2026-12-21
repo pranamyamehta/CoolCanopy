@@ -2,7 +2,19 @@
 name = "coolcanopy"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["fastapi", "uvicorn", "python-dotenv"]
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "python-dotenv",
+    "sqlalchemy>=2.1.10",
+    "psycopg[binary]>=3.3.10",
+    "google-auth[requests]>=2.63.7",
+    "rasterio>=1.4.4",
+    "numpy>=2.4.6",
+    "shapely>=2.2.0",
+    "tzdata>=2026.6",
+    "pillow>=13.0.0",
+]
 
 [dependency-groups]
 dev = ["pytest", "httpx2", "ruff"]

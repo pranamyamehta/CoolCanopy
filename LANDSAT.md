@@ -27,6 +27,13 @@ For every entry in config/cities.json, supply config/&lt;id&gt;.pipeline.json. F
 
 ## 3. Audit and publish
 
+Bengaluru requires 80% recent, 85% total and 75% seasonal coverage for each metric in every ward and the municipality. The reviewed current audit had ward minima of 83.75% recent and 87.92% total. The March–May audits for 2021–2026 had a minimum of 76.93% in 2021. Recheck current coverage during cloudy periods. The site marks a ward “partial data” below 90% on either metric, including recent coverage for the current view. This display warning does not block publication.
+
+A green audit means processing and upload succeeded. The audit skips publication checks and never creates or replaces map-data. It is expected to show a **No map published** warning. The report in the run summary and the small **coverage-report** download separate actual current observation dates from seasonal windows. Compare the citywide values and lowest ward values for both metrics. An empty limit blocks publication. It does not count as a pass or a low-coverage result.
+
+To inspect an earlier audit on your computer without extracting it, run `python -m pipeline.report coverage-audit.zip` from the repository root with the ZIP in that folder. This command needs only Python and cannot publish a map.
+
+
 1. Open **Actions → Refresh Landsat → Run workflow**. Select the default branch. Check **Measure coverage only**. Leave the cutoff blank for today or specify a historical YYYY-MM-DD. Download the **coverage-audit** artifact. Audit runs never select a release.
 2. Repeat for representative clear and cloudy periods. Review each period's areas.json for the city and every ward, separately for both metrics. Coverage counts valid 30 m pixel centres over all pixel centres in each polygon, including water in the denominator. Document the observed distribution and chosen limits. Set **min_recent** for current pixels aged 0–90 days, **min_total** for all valid current pixels and **min_season** for each complete annual composite. All must be fractions greater than zero and at most one. Commit these settings. Missing seasonal measurements must not be filled from another season.
 3. Run again with audit unchecked and cutoff blank. The first successful run creates **map-data**. Each successful push updates the branch in one operation. Check latest.json, the referenced release, area coverage, source dates and checksums. A failed validation leaves the previous release selected. A separate failure.json flags stale data when the branch is writable. No successful snapshot means no data. A later successful snapshot clears the flag. Git history retains prior releases. Monitor storage and workflow duration as cities grow.
