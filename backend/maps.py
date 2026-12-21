@@ -1,0 +1,333 @@
+"""Public read model. Only the atomic latest.json pointer selects a release."""
+
+import csv
+import hashlib
+import io
+import json
+import re
+from datetime import UTC, datetime, timedelta
+from functools import lru_cache
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse
+
+from .raster import render
+
+PERIOD = Annotated[str, Query(pattern=r"^(current|[0-9]{4})$")]
+LIMIT = Annotated[int, Query(ge=1, le=3690)]
+OFFSET = Annotated[int, Query(ge=0)]
+METRICS = ("temperature", "ndvi")
+
+
+def read(path):
+    return json.loads(path.read_bytes())
+
+
+@lru_cache(maxsize=16)
+def boundaries(folder, city):
+    settings = read(folder / f"{city}.pipeline.json")
+    source = settings["wards"]
+    raw = (folder / source["file"]).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != source["sha256"]:
+        raise HTTPException(503, "Ward boundary checksum mismatch")
+    return settings, {f["properties"]["id"]: f for f in json.loads(raw)["features"]}
+
+
+class Snapshot:
+    def __init__(self, config: Path, data: Path, city: str):
+        self.city = city
+        self.settings, self.wards = boundaries(config, city)
+        self.folder = None
+        self.publication = {"layers": [], "last_updated": None}
+        self.meta = {}
+        if not (data / "latest.json").is_file():
+            return
+        pointer = read(data / "latest.json")
+        folder = data / "releases" / pointer["release"] / city
+        if not (folder / "metadata.json").is_file():
+            return
+        meta = read(folder / "metadata.json")
+        if meta["config"]["wards"]["sha256"] != self.settings["wards"]["sha256"]:
+            raise HTTPException(503, "Release uses different ward boundaries")
+        self.meta = meta
+        self.folder = folder
+        self.publication = {
+            **pointer,
+            "layers": list(METRICS),
+            "periods": meta["periods"],
+            "cutoff": meta["cutoff"],
+            "stale": (data / "failure.json").exists()
+            or datetime.now(UTC) - datetime.fromisoformat(pointer["last_updated"])
+            > timedelta(days=8),
+        }
+
+    def require(self, period="current"):
+        if not self.folder:
+            raise HTTPException(503, "No verified satellite release has been published")
+        if period not in self.meta["periods"]:
+            raise HTTPException(404, "Unknown period")
+        return self.folder / period
+
+    def rows(self, period):
+        if not self.folder and period == "current":
+            return {}
+        return {a["id"]: a for a in read(self.require(period) / "areas.json")}
+
+    def area(self, identifier, rows):
+        if identifier not in self.wards:
+            raise HTTPException(404, "Unknown ward")
+        return {
+            **self.wards[identifier]["properties"],
+            "temperature": None,
+            "ndvi": None,
+            **rows.get(identifier, {}),
+        }
+
+
+def city_snapshot(city_id: str, request: Request):
+    if city_id not in request.app.state.cities:
+        raise HTTPException(404, "Unknown city")
+    snapshot = Snapshot(request.app.state.config, request.app.state.data, city_id)
+    snapshot.meta_timezone = request.app.state.cities[city_id].timezone
+    return snapshot
+
+
+S = Annotated[Snapshot, Depends(city_snapshot)]
+router = APIRouter(prefix="/api/v1/cities/{city_id}")
+
+
+@router.get("/layers")
+def layers(s: S):
+    if not s.folder:
+        return s.publication
+    return {
+        **s.publication,
+        "observations": s.rows("current")[None],
+        "sources": s.meta["sources"],
+        "units": {"temperature": "ground surface temperature (°C)", "ndvi": "unitless"},
+        "legend": {"temperature": [15, 55], "ndvi": [-1, 1], "age": "days at cutoff"},
+    }
+
+
+@router.get("/layers/{layer}/tiles/{z}/{x}/{y}")
+def tile(
+    s: S,
+    layer: Literal[
+        "temperature",
+        "ndvi",
+        "temperature_day",
+        "ndvi_day",
+        "temperature_older",
+        "ndvi_older",
+    ],
+    z: int,
+    x: int,
+    y: int,
+    release: str,
+    period: PERIOD = "current",
+):
+    folder = s.require(period)
+    if (
+        release != s.publication["release"]
+        or not (0 <= z <= 19 and 0 <= x < 2**z and 0 <= y < 2**z)
+        or (period != "current" and layer not in METRICS)
+    ):
+        raise HTTPException(404, "Unknown tile")
+    return Response(
+        render(folder, layer, z, x, y, s.meta),
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
+@router.get("/releases/{release}/{asset:path}")
+def download(s: S, release: str, asset: str):
+    allowed = r"(?:metadata|rankings|sites)\.json|(?:current|[0-9]{4})/(?:(?:areas|tiles|metadata)\.json|-?[0-9]+_-?[0-9]+\.tif)"
+    if (
+        s.folder
+        and release == s.publication["release"]
+        and re.fullmatch(allowed, asset)
+        and (s.folder / asset).is_file()
+    ):
+        return FileResponse(s.folder / asset)
+    raise HTTPException(404, "Unknown release or asset")
+
+
+@router.get("/areas")
+def areas(
+    s: S, q: str = "", period: PERIOD = "current", limit: LIMIT = 50, offset: OFFSET = 0
+):
+    rows = s.rows(period)
+    matches = []
+    for key, f in s.wards.items():
+        p = f["properties"]
+        names = [
+            key,
+            p["name"],
+            p.get("corporation", ""),
+            p.get("ward_no", ""),
+            *p.get("aliases", []),
+        ]
+        if any(q.strip().casefold() in str(n).casefold() for n in names):
+            matches.append(s.area(key, rows))
+    return {
+        "total": len(matches),
+        "items": matches[offset : offset + limit],
+        "period": period,
+        "release": s.publication.get("release"),
+    }
+
+
+@router.get("/areas/{area_id}")
+def area(s: S, area_id: str, period: PERIOD = "current"):
+    return {
+        **s.area(area_id, s.rows(period)),
+        "geometry": s.wards[area_id]["geometry"],
+        "period": period,
+        "release": s.publication.get("release"),
+    }
+
+
+@router.get("/compare")
+def compare(
+    s: S,
+    ids: Annotated[list[str], Query(min_length=2, max_length=10)],
+    period: PERIOD = "current",
+):
+    rows = s.rows(period)
+    return {
+        "period": period,
+        "release": s.publication.get("release"),
+        "areas": [s.area(i, rows) for i in ids],
+    }
+
+
+@router.get("/hotspots")
+def hotspots(s: S, period: PERIOD = "current", limit: LIMIT = 50, offset: OFFSET = 0):
+    s.require(period)
+    rows = s.rows(period)
+    mean = rows.pop(None)["temperature"]["mean"]
+    hot = sorted(
+        [
+            a
+            for a in rows.values()
+            if a["temperature"]["mean"] is not None and a["temperature"]["mean"] > mean
+        ],
+        key=lambda a: -a["temperature"]["mean"],
+    )
+    return {
+        "period": period,
+        "release": s.publication["release"],
+        "city_mean_c": mean,
+        "method": "Wards above the city mean ground surface temperature",
+        "total": len(hot),
+        "items": hot[offset : offset + limit],
+    }
+
+
+@router.get("/green-cover")
+def green(s: S, period: PERIOD = "current", area_id: str | None = None):
+    s.require(period)
+    rows = s.rows(period)
+    row = rows[None] if area_id is None else s.area(area_id, rows)
+    return {
+        "period": period,
+        "release": s.publication["release"],
+        "area_id": area_id,
+        "ndvi": row["ndvi"],
+        "green_cover_percent": None,
+        "note": "NDVI indicates vegetation. No verified cover percentage is available.",
+    }
+
+
+@router.get("/priorities")
+def priorities(s: S, limit: LIMIT = 50, offset: OFFSET = 0):
+    s.require()
+    rows = read(s.folder / "rankings.json")
+    return {
+        "release": s.publication["release"],
+        "method": s.meta["ranking"],
+        "version": s.meta["version"],
+        "total": len(rows),
+        "items": rows[offset : offset + limit],
+    }
+
+
+@router.get("/sites")
+def sites(s: S):
+    if not s.settings.get("sites"):
+        return {"rankings": [], "reason": "No verified planting site polygons"}
+    s.require()
+    return {
+        **read(s.folder / "sites.json"),
+        "release": s.publication["release"],
+        "method": s.meta["ranking"],
+    }
+
+
+@router.get("/sources")
+def sources(s: S):
+    return {
+        "boundaries": {k: s.settings[k] for k in ("municipality", "wards")},
+        "satellite": s.meta or None,
+    }
+
+
+@router.get("/exports")
+def export(
+    s: S,
+    period: PERIOD = "current",
+    format: Literal["csv", "geojson"] = "csv",
+    ids: Annotated[list[str] | None, Query(max_length=500)] = None,
+):
+    rows = s.rows(period)
+    fields = []
+    for key in ids or s.wards:
+        a = s.area(key, rows)
+        flat = {
+            "id": key,
+            "name": a["name"],
+            "period": period,
+            "release": s.publication.get("release"),
+            "boundary_source": s.settings["wards"]["url"],
+            "licence": s.settings["wards"]["licence"],
+            "satellite_sources": " ".join(x["url"] for x in s.meta.get("sources", [])),
+        }
+        for metric in METRICS:
+            for k, v in (a[metric] or {}).items():
+                flat[metric + "_" + k] = v
+        fields.append(flat)
+    if format == "geojson":
+        return {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "properties": f,
+                    "geometry": s.wards[f["id"]]["geometry"],
+                }
+                for f in fields
+            ],
+        }
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=fields[0])
+    writer.writeheader()
+    for row in fields:
+        writer.writerow(
+            {
+                k: (
+                    "'" + v
+                    if isinstance(v, str)
+                    and v.lstrip().startswith(("=", "-", "+", "@"))
+                    else v
+                )
+                for k, v in row.items()
+            }
+        )
+    return Response(
+        output.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=areas.csv"},
+    )

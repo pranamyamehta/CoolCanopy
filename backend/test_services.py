@@ -1,0 +1,216 @@
+"""Isolated request tests. Never create records in the app database."""
+
+import os
+from datetime import date
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from . import auth
+from .main import ROOT, create_app
+
+
+@pytest.fixture
+def api(tmp_path):
+    url = os.getenv("TEST_DATABASE_URL") or f"sqlite:///{tmp_path / 'test.sqlite3'}"
+    app = create_app(ROOT / "config/cities.json", tmp_path, url)
+    with TestClient(app) as client:
+        city = client.get("/api/v1/cities").json()[0]["id"]
+        yield client, "/api/v1/cities/" + city
+
+
+def test_area_contract(api):
+    client, root = api
+    result = client.get(root + "/areas?limit=2").json()
+    assert result["total"] >= 2
+    a, b = result["items"]
+    assert a["temperature"] is None
+    assert client.get(root + "/areas/" + a["id"]).json()["geometry"]["type"] in (
+        "Polygon",
+        "MultiPolygon",
+    )
+    assert client.get(root + "/areas", params={"q": a["name"]}).json()["total"] >= 1
+    params = {"ids": [a["id"], b["id"]]}
+    assert len(client.get(root + "/compare", params=params).json()["areas"]) == 2
+    assert len(client.get(root + "/exports", params=params).text.splitlines()) == 3
+    assert (
+        len(
+            client.get(
+                root + "/exports", params={**params, "format": "geojson"}
+            ).json()["features"]
+        )
+        == 2
+    )
+    for path in ("/hotspots", "/green-cover", "/priorities"):
+        assert client.get(root + path).status_code == 503
+    assert client.get(root + "/sites").json()["rankings"] == []
+    assert client.get(root + "/areas/unknown").status_code == 404
+
+
+def test_google(api, monkeypatch):
+    client, root = api
+    assert client.get(root + "/me/drives").status_code == 401
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-client")
+    monkeypatch.setenv("ADMIN_EMAILS", " OTHER@example.org, ADMIN@example.org ")
+    claims = {"sub": "test", "email": "admin@example.org", "email_verified": True}
+
+    def verify(_, request, audience):
+        assert audience == "test-client"
+        return claims
+
+    monkeypatch.setattr(auth, "verify_oauth2_token", verify)
+    headers = {"Authorization": "Bearer unit-test"}
+    response = client.post("/api/v1/auth/google", headers=headers)
+    assert response.json() == {"signed_in": True, "admin": True}
+    assert "no-store" in response.headers["cache-control"]
+    claims["email_verified"] = False
+    assert client.get(root + "/admin/drives", headers=headers).status_code == 401
+
+    def expired(*args, **kwargs):
+        raise ValueError("invalid")
+
+    monkeypatch.setattr(auth, "verify_oauth2_token", expired)
+    assert client.get(root + "/admin/drives", headers=headers).status_code == 401
+
+
+def test_lifecycle(api):
+    client, root = api
+
+    def login(subject, admin=False):
+        client.app.dependency_overrides[auth.identify] = lambda: auth.User(
+            subject, admin
+        )
+
+    area = client.get(root + "/areas?limit=1").json()["items"][0]
+    today = date.today().isoformat()
+    payload = {
+        "title": "API test",
+        "planned_on": today,
+        "target": 10,
+        "area_id": area["id"],
+        "request_id": str(uuid4()),
+    }
+    path = root + "/drives"
+    login("owner")
+    response = client.post(path, json=payload)
+    assert response.status_code == 201, response.text
+    key = response.json()["id"]
+    url = path + "/" + key
+    assert client.post(path, json=payload).status_code == 409
+    assert client.get(url).status_code == 404
+    assert client.get(url + "/temperature").status_code == 404
+    assert key not in client.get(path).text
+    assert client.get(root + "/me/drives/" + key).status_code == 200
+    approve = root + "/admin/drives/" + key + "/approve"
+    assert client.post(approve, json={"revision": 1}).status_code == 403
+    login("reviewer", True)
+    assert key in client.get(root + "/admin/drives").text
+    assert client.get(root + "/me/drives/" + key).status_code == 404
+    assert (
+        client.patch(url, json={"revision": 1, "status": "cancelled"}).status_code
+        == 404
+    )
+    assert client.post(approve, json={"revision": 2}).status_code == 409
+    assert client.post(approve, json={"revision": 1}).status_code == 200
+    login("owner")
+    progress = {"status": "planted", "planted": 10, "planted_on": today}
+    assert client.patch(url, json=dict(revision=1, **progress)).status_code == 409
+    assert client.patch(url, json=dict(revision=2, **progress)).status_code == 200
+    survey = {"revision": 3, "checked_on": today, "inspected": 9, "living": 10}
+    assert client.post(url + "/survival", json=survey).status_code == 422
+    survey["inspected"] = 10
+    assert client.post(url + "/survival", json=survey).status_code == 200
+    client.app.dependency_overrides.clear()
+    result = client.get(url).json()
+    assert result["surveys"][0]["survival_percent"] == 100
+    assert not {"footprint", "owner", "actor", "request_id"}.intersection(result)
+    assert (
+        key
+        in client.get(path, params={"status": "planted", "area_id": area["id"]}).text
+    )
+    assert client.get(url + "/temperature").json() == {
+        "message": "Too early to measure"
+    }
+
+
+def test_seasons_exclude_planting_window_and_mismatch(tmp_path):
+    import json
+
+    from .raster import windows
+
+    city = json.loads((ROOT / "config/cities.json").read_bytes())[0]
+    config = json.loads(
+        (ROOT / "config" / (city["id"] + ".pipeline.json")).read_bytes()
+    )
+    meta = {
+        "periods": ["current", "2021", "2022", "2023"],
+        "config": config,
+        "cutoff": "2023-06-01",
+    }
+    for year in meta["periods"][1:]:
+        folder = tmp_path / year
+        folder.mkdir()
+        (folder / "metadata.json").write_text(
+            json.dumps(
+                {
+                    "start": year + "-" + config["season_start"],
+                    "end": year + "-" + config["season_end"],
+                }
+            )
+        )
+    planted = date.fromisoformat("2022-" + config["season_start"])
+    pair = windows(tmp_path, meta, planted)
+    assert [w[0] for w in pair] == ["2021", "2023"]
+    assert windows(tmp_path, meta, date.fromisoformat(meta["cutoff"])) is None
+    (tmp_path / "2023" / "metadata.json").write_text(
+        json.dumps({"start": "2023-01-01", "end": "2023-01-31"})
+    )
+    assert windows(tmp_path, meta, planted) is None
+
+
+def test_nodata_is_transparent(tmp_path):
+    import io
+    import json
+    import math
+
+    import numpy as np
+    import rasterio
+    from PIL import Image
+    from rasterio.transform import from_origin
+    from rasterio.warp import transform
+
+    from .raster import render
+
+    city = json.loads((ROOT / "config/cities.json").read_bytes())[0]
+    config = json.loads(
+        (ROOT / "config" / (city["id"] + ".pipeline.json")).read_bytes()
+    )
+    crs = config["grid_crs"]
+    point = json.loads((ROOT / "config" / config["wards"]["file"]).read_bytes())[
+        "features"
+    ][0]
+    from shapely.geometry import shape
+
+    center = shape(point["geometry"]).representative_point()
+    east, north = transform("EPSG:4326", crs, [center.x], [center.y])
+    with rasterio.open(
+        tmp_path / "empty.tif",
+        "w",
+        driver="GTiff",
+        width=512,
+        height=512,
+        crs=crs,
+        transform=from_origin(east[0] - 7680, north[0] + 7680, 30, 30),
+        count=1,
+        dtype="float32",
+        nodata=-9999,
+    ) as dst:
+        dst.set_band_description(1, "temperature")
+        dst.write(np.full((512, 512), -9999, dtype="float32"), 1)
+        index = [{"file": "empty.tif", "bounds": list(dst.bounds)}]
+    (tmp_path / "tiles.json").write_text(json.dumps(index))
+    x = int((center.x + 180) / 360 * 4096)
+    y = int((1 - math.asinh(math.tan(math.radians(center.y))) / math.pi) * 2048)
+    png = render(tmp_path, "temperature", 12, x, y, {"crs": crs})
+    assert Image.open(io.BytesIO(png)).getchannel("A").getbbox() is None

@@ -60,3 +60,36 @@ The pipeline is optional for local app development. Run its offline checks from 
 uv run --locked --group pipeline python -m pytest backend pipeline
 uv run --locked --group pipeline ruff check backend pipeline
 ```
+
+## API and sign-in
+
+[Set up Google sign-in and the administrator list](GOOGLE_SIGN_IN.md). A dedicated Google web client verifies identity. The Earth Engine key never signs in users. Public requests need no credentials.
+
+The backend creates tables on startup. With DATABASE_URL empty it stores local drives in the ignored coolcanopy.sqlite3 file. For PostgreSQL set DATABASE_URL to your provider's postgresql:// connection URL and restart the server. Use a private database, TLS on remote connections, a least-privilege role with permission to create the initial tables and regular backups. Switching URLs does not migrate existing rows.
+
+Open [interactive API docs](http://127.0.0.1:8000/docs). Discover city IDs at GET /api/v1/cities. Prefix city routes with /api/v1/cities/{city_id}.
+
+| Public GET route | Result |
+| --- | --- |
+| /areas?q=… and /areas/{area_id} | Search real ward names, numbers, corporations and available aliases. Detail includes boundary geometry. |
+| /compare?ids=…&ids=… | Compare 2–10 wards in one period. |
+| /layers and /layers/{layer}/tiles/{z}/{x}/{y}?release=… | Release metadata and XYZ PNG tiles. Layer names are temperature and ndvi. Append _day for age or _older for fallback masks on the current map. |
+| /hotspots and /green-cover?area_id=… | Wards above the city mean ground surface temperature and vegetation-index summaries. No validated canopy percentage is available. |
+| /priorities and /sites | Ward priorities and separately verified planting sites. Missing site polygons yield no site recommendations. |
+| /sources and /exports?format=geojson | Attribution and CSV or GeoJSON exports. Repeat ids to filter wards. |
+| /drives and /drives/{key} | Approved drives and their public reports. Filter by area_id, status, planned_from or planned_to. |
+| /drives/{key}/temperature | Matched seasonal ground surface temperature changes for the site and nearby land. |
+
+Use period=current or a listed year for measurements and limit and offset for paged lists. Authentication uses an Authorization header with Bearer followed by the Google ID token. POST /api/v1/auth/google verifies the token and returns the role. Supply the same valid token on each private request. Never send an email as proof of identity.
+
+1. POST /drives accepts a unique request_id (UUID), title, area_id, planned_on (YYYY-MM-DD), positive target and optional private footprint (a closed GeoJSON Polygon with one ring in longitude, latitude order, contained in the selected ward). New submissions are private. Retry with the same request_id to avoid duplicates.
+2. Owners read /me/drives and /me/drives/{key}. Admins read /admin/drives and POST the reviewed revision to /admin/drives/{key}/approve. A stale revision returns HTTP 409. Fetch the current revision before retrying.
+3. Owners PATCH /drives/{key} with revision and status. Move from planned to in_progress, planted or cancelled. The planted transition requires planted_on and the actual planted count. Planted and cancelled are final.
+4. POST /drives/{key}/survival with revision, checked_on, inspected and living. Reports are append-only. Only full surveys get a survival percentage. Admin privileges never grant editing rights to another user's drive.
+5. The temperature endpoint selects the closest complete matching seasons before and after actual planting within a single release. It pairs valid pixel centres across years within the submitted footprint and a 150–500 metre surrounding ring. Both need at least one hectare of matched pixels and the configured seasonal coverage. The result subtracts the surrounding change from the site's change. It cannot establish causation. Missing dates, footprint or insufficient evidence return “Too early to measure”. The ring and minimum area are analysis defaults, subject to local validation.
+
+### Satellite data status
+
+A successful coverage-only audit does not publish measurements. Inspect a downloaded artifact without extracting it using `uv run python -m pipeline.report coverage-audit.zip`. Future workflow runs also write dates, recent and total coverage, older and missing shares, and minimum ward coverage to the run summary. Follow [the release procedure](LANDSAT.md) to calibrate thresholds and sync a published map-data branch to data/. Without data/latest.json the API exposes real ward boundaries, empty layer metadata and explicit unavailability for satellite-dependent requests. Never rename an audit into a published release.
+
+For integration tests run `uv run --locked --group pipeline python -m pytest backend pipeline`. The drive tests use temporary SQLite by default. Set TEST_DATABASE_URL only to a disposable PostgreSQL database for service tests. Tests write isolated test records there. The built-in write and export limit is per client IP per process. Configure trusted forwarding and shared rate limits at the edge when deploying multiple workers.

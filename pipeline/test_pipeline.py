@@ -59,7 +59,8 @@ def test_missing_recent_coverage_blocks_publication(tmp_path):
     thresholds = SimpleNamespace(min_recent=1, min_total=1)
     row = {"name": "", "temperature": {"coverage": 1, "recent": 0}}
     marker = tmp_path / "latest.json"
-    marker.touch()
+    previous = b'{"release":"previous","last_updated":"2026-01-01T00:00:00Z"}'
+    marker.write_bytes(previous)
     with (
         patch.object(
             build,
@@ -69,7 +70,7 @@ def test_missing_recent_coverage_blocks_publication(tmp_path):
         pytest.raises(ValueError, match="Poor coverage"),
     ):
         build.publish(tmp_path, [{"id": "unit"}])
-    assert marker.read_bytes() == b""
+    assert marker.read_bytes() == previous
     assert (tmp_path / "failure.json").exists()
 
 

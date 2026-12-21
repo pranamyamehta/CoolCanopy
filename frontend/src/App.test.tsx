@@ -37,3 +37,81 @@ it("offers a retry after service failure", async () => {
   fireEvent.click(await screen.findByText("Try again"));
   await screen.findByText("No temperature data yet");
 });
+
+it("keeps public browsing usable when sign-in is unconfigured", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(cities))
+      .mockResolvedValueOnce(Response.json({ layers: [] }))
+      .mockResolvedValueOnce(Response.json({ client_id: null })),
+  );
+  const show = vi.fn();
+  render(<App />);
+  const dialog = document.querySelector<HTMLDialogElement>(
+    'dialog[aria-label="Account"]',
+  )!;
+  dialog.showModal = show;
+  await screen.findByText("No temperature data yet");
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  await screen.findByText("Google sign-in is unavailable.");
+  expect(show).toHaveBeenCalledOnce();
+  expect(
+    document.querySelector("script[src*='accounts.google.com']"),
+  ).toBeNull();
+});
+
+it("flags either metric below 90% and distinguishes recent and seasonal gaps", async () => {
+  const layers = {
+    release: "test",
+    layers: ["temperature", "ndvi"],
+    periods: ["current", "2021"],
+    stale: true,
+    last_updated: "2026-01-01",
+  };
+  const metric = { coverage: 0.9, recent: 0.9, mean: null };
+  const ward = { id: "a", name: "A", temperature: metric, ndvi: metric };
+  const items = [
+    ward,
+    {
+      ...ward,
+      id: "b",
+      name: "B",
+      temperature: { ...metric, recent: 0.89999 },
+    },
+  ];
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(cities))
+      .mockResolvedValueOnce(Response.json(layers))
+      .mockResolvedValueOnce(
+        Response.json({ release: "test", total: 2, items }),
+      )
+      .mockResolvedValueOnce(Response.json(cities))
+      .mockResolvedValueOnce(Response.json(layers))
+      .mockResolvedValueOnce(
+        Response.json({
+          release: "test",
+          total: 1,
+          items: [{ ...ward, ndvi: { ...metric, coverage: 0.75 } }],
+        }),
+      ),
+  );
+  render(<App />);
+  await screen.findByText("Total 90% · Last 90 days <90%");
+  expect(screen.getAllByText("partial data")).toHaveLength(1);
+  expect(screen.getByRole("alert").textContent).toContain(
+    "last verified release",
+  );
+  fireEvent.click(screen.getByText("Partial only"));
+  expect(screen.getByText("1 of 2 wards")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Observation period"), {
+    target: { value: "2021" },
+  });
+  await screen.findByText("Season 75%");
+  expect(screen.getByText("partial data")).toBeTruthy();
+  expect(screen.queryByText(/Last 90 days/)).toBeNull();
+});

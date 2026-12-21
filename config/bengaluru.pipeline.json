@@ -26,7 +26,7 @@
   "sites": null,
   "season_start": "03-01",
   "season_end": "05-31",
-  "min_recent": null,
-  "min_total": null,
-  "min_season": null
+  "min_recent": 0.80,
+  "min_total": 0.85,
+  "min_season": 0.75
 }
