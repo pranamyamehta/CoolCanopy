@@ -5,22 +5,30 @@ import os
 from datetime import date, timedelta
 
 import ee
-from tenacity import retry, stop_after_attempt, wait_random_exponential
+from tenacity import (
+    retry,
+    retry_if_not_exception_type,
+    stop_after_attempt,
+    wait_random_exponential,
+)
 
 CATALOGS = ["LANDSAT/LC08/C02/T1_L2", "LANDSAT/LC09/C02/T1_L2"]
 EPOCH = date(1970, 1, 1)
 SIZE = 512
 RES = 30
 METRICS = ("temperature", "ndvi")
-retry_request = retry(
-    stop=stop_after_attempt(4),
-    wait=wait_random_exponential(multiplier=2, max=60),
-    reraise=True,
-)
 
 
 class SetupError(ValueError):
     """Safe, actionable text for the workflow log and notification."""
+
+
+retry_request = retry(
+    retry=retry_if_not_exception_type(SetupError),
+    stop=stop_after_attempt(4),
+    wait=wait_random_exponential(multiplier=2, max=60),
+    reraise=True,
+)
 
 
 def initialize():
@@ -115,24 +123,31 @@ def query(bounds, first, stop, current, timezone):
 
 @retry_request
 def pixels(image, crs, x, y):
-    result = ee.data.computePixels(
-        {
-            "expression": image.unmask(-9999, False).toFloat(),
-            "fileFormat": "NUMPY_NDARRAY",
-            "grid": {
-                "crsCode": crs,
-                "dimensions": {"width": SIZE, "height": SIZE},
-                "affineTransform": {
-                    "scaleX": RES,
-                    "translateX": x,
-                    "scaleY": -RES,
-                    "translateY": y,
-                    "shearX": 0,
-                    "shearY": 0,
-                },
+    request = {
+        "expression": image.unmask(-9999, False).toFloat(),
+        "fileFormat": "NUMPY_NDARRAY",
+        "grid": {
+            "crsCode": crs,
+            "dimensions": {"width": SIZE, "height": SIZE},
+            "affineTransform": {
+                "scaleX": RES,
+                "translateX": x,
+                "scaleY": -RES,
+                "translateY": y,
+                "shearX": 0,
+                "shearY": 0,
             },
-        }
-    )
+        },
+    }
+    try:
+        result = ee.data.computePixels(request)
+    except ee.EEException as exc:
+        if f"Could not parse '{crs}'" in str(exc):
+            raise SetupError(
+                f"Earth Engine rejected {crs}. Check grid_crs in the city pipeline settings "
+                "and select the local WGS84 UTM zone."
+            ) from None
+        raise
     if result.shape != (SIZE, SIZE):
         raise ValueError("Incomplete tile")
     return result

@@ -38,12 +38,20 @@ def test_windows():
     )
 
 
-def test_tile_failure_retries():
+@pytest.fixture
+def grid_crs():
+    import json
+
+    city = json.loads((build.ROOT / "config/cities.json").read_bytes())[0]
+    return build.load_settings(
+        build.ROOT / "config" / (city["id"] + ".pipeline.json"), audit=True
+    ).grid_crs
+
+
+def test_tile_failure_retries(grid_crs):
     with patch.object(ls.ee.data, "computePixels", side_effect=TimeoutError) as request:
         with pytest.raises(TimeoutError):
-            ls.pixels.retry_with(wait=wait_none())(
-                request.return_value, build.CRS, 0, 0
-            )
+            ls.pixels.retry_with(wait=wait_none())(request.return_value, grid_crs, 0, 0)
         assert request.call_count == 4
 
 
@@ -65,7 +73,7 @@ def test_missing_recent_coverage_blocks_publication(tmp_path):
     assert (tmp_path / "failure.json").exists()
 
 
-def test_empty_tile_preserves_nodata(tmp_path):
+def test_empty_tile_preserves_nodata(tmp_path, grid_crs):
     import numpy as np
     import rasterio
     from rasterio.transform import from_origin
@@ -73,12 +81,15 @@ def test_empty_tile_preserves_nodata(tmp_path):
     path = tmp_path / "empty.tif"
     empty = np.full((ls.SIZE, ls.SIZE), -9999, dtype="float32")
     build.save_tile(
-        path, from_origin(0, 0, ls.RES, ls.RES), dict.fromkeys(ls.METRICS, empty)
+        path,
+        from_origin(0, 0, ls.RES, ls.RES),
+        dict.fromkeys(ls.METRICS, empty),
+        grid_crs,
     )
     with rasterio.open(path) as src:
         assert src.read(masked=True).mask.all()
         assert src.descriptions == ls.METRICS
-        assert src.crs.to_string() == build.CRS
+        assert src.crs.to_string() == grid_crs
 
 
 def test_no_substitute_sites(tmp_path):
@@ -172,3 +183,34 @@ def test_service_account_setup(monkeypatch):
     monkeypatch.setenv("EE_SERVICE_ACCOUNT_JSON", "{}")
     with pytest.raises(ls.SetupError, match="Replace EE_SERVICE_ACCOUNT_JSON"):
         ls.initialize()
+
+
+def test_rejected_projection_stops_after_first_request():
+    crs = "EPSG:6933"
+    with patch.object(
+        ls.ee.data,
+        "computePixels",
+        side_effect=ee.EEException(f"Could not parse '{crs}'"),
+    ) as request:
+        with pytest.raises(ls.SetupError, match="grid_crs"):
+            ls.pixels.retry_with(wait=wait_none())(request.return_value, crs, 0, 0)
+        assert request.call_count == 1
+
+
+def test_request_grid_matches_ward_raster(grid_crs):
+    from rasterio.crs import CRS
+    from rasterio.transform import from_origin
+
+    assert CRS.from_string(grid_crs).linear_units == "metre"
+    with patch.object(ls.ee.data, "computePixels") as request:
+        request.return_value.shape = (ls.SIZE, ls.SIZE)
+        ls.pixels(request.return_value, grid_crs, ls.RES, -ls.RES)
+        grid = request.call_args.args[0]["grid"]
+        assert grid["crsCode"] == grid_crs
+        assert grid["affineTransform"] == dict(
+            zip(
+                ("scaleX", "shearX", "translateX", "shearY", "scaleY", "translateY"),
+                tuple(from_origin(ls.RES, -ls.RES, ls.RES, ls.RES))[:6],
+                strict=True,
+            )
+        )
