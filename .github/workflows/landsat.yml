@@ -7,7 +7,7 @@ on:
       audit:
         description: Measure coverage only
         type: boolean
-        default: false
+        default: true
       cutoff:
         description: Historical audit cutoff (YYYY-MM-DD, optional)
         type: string

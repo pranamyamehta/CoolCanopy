@@ -105,3 +105,70 @@ def test_audit_never_marks_previous_release_stale(tmp_path):
         build.publish(tmp_path, [{"id": "unit"}], audit=True)
     assert marker.read_bytes() == b""
     assert not (tmp_path / "failure.json").exists()
+
+
+def test_configured_ward_coverage_and_season():
+    import json
+
+    import numpy as np
+
+    for city in json.loads((build.ROOT / "config/cities.json").read_bytes()):
+        path = build.ROOT / "config" / (city["id"] + ".pipeline.json")
+        settings = build.load_settings(path, audit=True)
+        extent, polygons, areas = build.geometry(settings)
+        labels = set()
+        for _, _, tile, _ in build.grid(extent, polygons):
+            labels.update(np.unique(tile))
+        assert set(range(1, len(areas) + 1)) <= labels
+        assert len({a["id"] for a in areas}) == len(areas)
+        if settings.expected_wards:
+            assert len(areas) == settings.expected_wards
+
+
+def test_first_configured_season():
+    import json
+
+    city = json.loads((build.ROOT / "config/cities.json").read_bytes())[0]
+    path = build.ROOT / "config" / (city["id"] + ".pipeline.json")
+    settings = build.load_settings(path, audit=True)
+    windows = list(
+        ls.windows(date(2026, 5, 31), settings.season_start, settings.season_end)
+    )
+    assert windows[1:] == [
+        (str(year), date(year, 3, 1), date(year, 6, 1)) for year in range(2021, 2027)
+    ]
+
+
+def test_unset_thresholds_allow_only_audit(tmp_path):
+    import json
+
+    city = json.loads((build.ROOT / "config/cities.json").read_bytes())[0]
+    config = json.loads(
+        (build.ROOT / "config" / (city["id"] + ".pipeline.json")).read_bytes()
+    )
+    config["min_total"] = None
+    path = tmp_path / "unconfigured.json"
+    path.write_text(json.dumps(config))
+    build.load_settings(path, audit=True)
+    with pytest.raises(ls.SetupError, match="Measure coverage only"):
+        build.load_settings(path, audit=False)
+
+
+def test_missing_settings_explain_the_fix(tmp_path):
+    path = tmp_path / "missing.pipeline.json"
+    path.write_text(
+        '{"municipality":null,"wards":null,"season_start":null,"season_end":null}'
+    )
+    with pytest.raises(ls.SetupError) as exc:
+        build.load_settings(path, audit=True)
+    for field in ["municipality", "wards", "season_start", "season_end", "LANDSAT.md"]:
+        assert field in str(exc.value)
+
+
+def test_service_account_setup(monkeypatch):
+    monkeypatch.delenv("EE_SERVICE_ACCOUNT_JSON", raising=False)
+    with pytest.raises(ls.SetupError, match="Add EE_SERVICE_ACCOUNT_JSON"):
+        ls.initialize()
+    monkeypatch.setenv("EE_SERVICE_ACCOUNT_JSON", "{}")
+    with pytest.raises(ls.SetupError, match="Replace EE_SERVICE_ACCOUNT_JSON"):
+        ls.initialize()
