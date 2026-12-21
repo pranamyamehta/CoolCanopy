@@ -50,3 +50,13 @@ Run these from the repository root in a second terminal.
 The frontend lives in frontend/src. Vite forwards /api to FastAPI on port 8000. Explore the [API docs](http://127.0.0.1:8000/docs) or check [city discovery](http://127.0.0.1:5173/api/v1/cities) through the proxy. A production host must also route /api to the backend.
 
 If a port is busy, stop the previous server using port 5173 or 8000 and restart. If the map service is unreachable, check the api messages in the terminal and verify CITY_CONFIG points to a readable file. After pulling dependency changes, repeat step 4.
+
+## Weekly Landsat refresh
+
+Follow the [Earth Engine and GitHub setup guide](LANDSAT.md) before enabling publication.
+The pipeline is optional for local app development. Run its offline checks from the repository root.
+
+```sh
+uv run --locked --group pipeline python -m pytest backend pipeline
+uv run --locked --group pipeline ruff check backend pipeline
+```

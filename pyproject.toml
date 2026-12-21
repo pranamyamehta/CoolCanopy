@@ -6,6 +6,15 @@ dependencies = ["fastapi", "uvicorn", "python-dotenv"]
 
 [dependency-groups]
 dev = ["pytest", "httpx2", "ruff"]
+pipeline = [
+    "earthengine-api>=1.7.57",
+    "numpy>=2.4.6",
+    "pillow>=13.0.0",
+    "rasterio>=1.4.4",
+    "shapely>=2.2.0",
+    "tenacity>=9.2.1",
+    "tzdata>=2026.6",
+]
 
 [tool.uv]
 cache-dir = ".uv-cache"
