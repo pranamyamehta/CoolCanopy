@@ -50,6 +50,7 @@ export default function App() {
         return;
       }
       const wards: Publication["wards"] = [];
+      let windowDates: Publication["window"];
       while (true) {
         const page = await get(
           base +
@@ -62,10 +63,11 @@ export default function App() {
         if (signal.aborted) return;
         if (page.release !== result.release || !page.items.length)
           throw Error("Incomplete release");
+        windowDates = page.window;
         wards.push(...page.items);
         if (wards.length >= page.total) break;
       }
-      setPublication({ ...result, wards });
+      setPublication({ ...result, wards, window: windowDates });
       setStatus("ready");
     }
     load().catch(() => {

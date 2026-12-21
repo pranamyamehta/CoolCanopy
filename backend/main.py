@@ -1,5 +1,6 @@
+import asyncio
 import os
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from time import monotonic
 
@@ -8,7 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from . import auth, drives, maps
+from . import auth, drives, maps, releases
 
 ROOT = Path(__file__).resolve().parents[1]
 load_dotenv(ROOT / ".env")
@@ -21,7 +22,13 @@ class City(BaseModel):
     timezone: str = Field(min_length=1)
 
 
-def create_app(path: Path, data: Path = ROOT / "data", database_url: str | None = None):
+def create_app(
+    path: Path,
+    data: Path = ROOT / "data",
+    database_url: str | None = None,
+    *,
+    source: str | None = None,
+):
     cities = TypeAdapter(list[City]).validate_json(path.read_bytes())
     if not cities or len({city.id for city in cities}) != len(cities):
         raise ValueError("Configure at least one city and use unique IDs")
@@ -31,12 +38,33 @@ def create_app(path: Path, data: Path = ROOT / "data", database_url: str | None 
         or f"sqlite:///{ROOT / 'coolcanopy.sqlite3'}"
     )
 
+    async def update():
+        return await asyncio.to_thread(
+            releases.refresh, data, path.parent, api.state.cities, source
+        )
+
+    async def poll(success):
+        if success is None:
+            success = await update()
+        while True:
+            await asyncio.sleep(900 if success else 60)
+            success = await update()
+
     @asynccontextmanager
     async def lifespan(app):
         drives.schema.create_all(engine)
+        task = None
+        if source:
+            # Warm caches serve immediately, even if GitHub is offline.
+            ready = (data / "latest.json").is_file()
+            task = asyncio.create_task(poll(None if ready else await update()))
         try:
             yield
         finally:
+            if task:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
             engine.dispose()
 
     api = FastAPI(title="CoolCanopy", lifespan=lifespan)
@@ -79,4 +107,9 @@ def create_app(path: Path, data: Path = ROOT / "data", database_url: str | None 
     return api
 
 
-app = create_app(ROOT / os.getenv("CITY_CONFIG", "config/cities.json"))
+app = create_app(
+    ROOT / os.getenv("CITY_CONFIG", "config/cities.json"),
+    Path(os.getenv("MAP_DATA_DIR") or ROOT / "data").resolve(),
+    source=os.getenv("MAP_REPOSITORY")
+    or maps.read(ROOT / "config/map-source.json")["repository"],
+)

@@ -58,7 +58,9 @@ class Snapshot:
             "layers": list(METRICS),
             "periods": meta["periods"],
             "cutoff": meta["cutoff"],
-            "stale": (data / "failure.json").exists()
+            "stale": pointer.get("upstream_failed", False)
+            or (data / ".sync-failed").exists()
+            or (data / "failure.json").exists()
             or datetime.now(UTC) - datetime.fromisoformat(pointer["last_updated"])
             > timedelta(days=8),
         }
@@ -69,6 +71,12 @@ class Snapshot:
         if period not in self.meta["periods"]:
             raise HTTPException(404, "Unknown period")
         return self.folder / period
+
+    def window(self, period):
+        if not self.folder:
+            return None
+        info = read(self.require(period) / "metadata.json")
+        return {k: info[k] for k in ("start", "end", "method")}
 
     def rows(self, period):
         if not self.folder and period == "current":
@@ -157,7 +165,11 @@ def download(s: S, release: str, asset: str):
 
 @router.get("/areas")
 def areas(
-    s: S, q: str = "", period: PERIOD = "current", limit: LIMIT = 50, offset: OFFSET = 0
+    s: S,
+    q: Annotated[str, Query(max_length=150)] = "",
+    period: PERIOD = "current",
+    limit: LIMIT = 50,
+    offset: OFFSET = 0,
 ):
     rows = s.rows(period)
     matches = []
@@ -176,6 +188,7 @@ def areas(
         "total": len(matches),
         "items": matches[offset : offset + limit],
         "period": period,
+        "window": s.window(period),
         "release": s.publication.get("release"),
     }
 
@@ -186,6 +199,7 @@ def area(s: S, area_id: str, period: PERIOD = "current"):
         **s.area(area_id, s.rows(period)),
         "geometry": s.wards[area_id]["geometry"],
         "period": period,
+        "window": s.window(period),
         "release": s.publication.get("release"),
     }
 
@@ -199,6 +213,7 @@ def compare(
     rows = s.rows(period)
     return {
         "period": period,
+        "window": s.window(period),
         "release": s.publication.get("release"),
         "areas": [s.area(i, rows) for i in ids],
     }
@@ -219,6 +234,7 @@ def hotspots(s: S, period: PERIOD = "current", limit: LIMIT = 50, offset: OFFSET
     )
     return {
         "period": period,
+        "window": s.window(period),
         "release": s.publication["release"],
         "city_mean_c": mean,
         "method": "Wards above the city mean ground surface temperature",
@@ -234,6 +250,7 @@ def green(s: S, period: PERIOD = "current", area_id: str | None = None):
     row = rows[None] if area_id is None else s.area(area_id, rows)
     return {
         "period": period,
+        "window": s.window(period),
         "release": s.publication["release"],
         "area_id": area_id,
         "ndvi": row["ndvi"],
@@ -246,6 +263,9 @@ def green(s: S, period: PERIOD = "current", area_id: str | None = None):
 def priorities(s: S, limit: LIMIT = 50, offset: OFFSET = 0):
     s.require()
     rows = read(s.folder / "rankings.json")
+    observations = s.rows("current")
+    for item in rows[offset : offset + limit]:
+        item["observations"] = observations[item["id"]]
     return {
         "release": s.publication["release"],
         "method": s.meta["ranking"],
@@ -256,14 +276,23 @@ def priorities(s: S, limit: LIMIT = 50, offset: OFFSET = 0):
 
 
 @router.get("/sites")
-def sites(s: S):
+def sites(s: S, limit: LIMIT = 50, offset: OFFSET = 0):
     if not s.settings.get("sites"):
-        return {"rankings": [], "reason": "No verified planting site polygons"}
+        return {
+            "rankings": [],
+            "total": 0,
+            "release": s.publication.get("release"),
+            "reason": "No verified planting site polygons",
+        }
     s.require()
+    result = read(s.folder / "sites.json")
     return {
-        **read(s.folder / "sites.json"),
+        **result,
+        "total": len(result["rankings"]),
+        "rankings": result["rankings"][offset : offset + limit],
         "release": s.publication["release"],
-        "method": s.meta["ranking"],
+        "method": "Equal weight for hotter ground surfaces and lower vegetation (NDVI) among verified sites. Check the land and get permission before planting.",
+        "version": s.meta["version"],
     }
 
 
