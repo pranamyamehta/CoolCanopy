@@ -20,7 +20,16 @@ Public data does not require a Google account. Only drive organizers and reviewe
 2. Paste the web client ID after `GOOGLE_CLIENT_ID=`. After `ADMIN_EMAILS=`, enter the verified Google email addresses allowed to approve drives, separated by commas. Leave it blank to grant nobody administrator access. Keep this list on the backend.
 3. Keep `DATABASE_URL=` empty for local SQLite. On a hosted backend, set these variables in its environment settings. GitHub Actions secrets are separate.
 4. Save the file. Stop any old development process with Ctrl+C, then run `npm run dev` from the repository root. Open [CoolCanopy](http://127.0.0.1:5173).
-5. Click **Sign in** or the person icon, then **Sign in with Google**. Choose the test account. The dialog should show **Administrator** for a listed verified email or **Organizer** otherwise. Click **Sign out** before testing another account. This release keeps the credential only in page memory. Reload or sign in again when the Google ID token expires.
+5. Click **Sign in** or the person icon, then **Sign in with Google**. Choose the test account. The dialog closes after verification. Open **Account** to see **Administrator** for a listed verified email or **Organizer** otherwise. Click **Sign out** before testing another account. This release keeps the credential only in page memory. Reload or sign in again when the Google ID token expires.
 6. For public deployment, add the production origin, complete branding and any requested verified domain, privacy policy and terms information. In **Audience**, use **Publish app** when ready and follow Google's verification prompts.
 
 If the dialog says Google sign-in is unavailable, check that the backend was restarted with the client ID. If Google reports an origin mismatch, compare protocol, host and port with step 7 and allow time for propagation. A personal Google account needs an External audience. Keep data access limited to basic sign-in. No Earth Engine or Drive permissions are needed for users.
+
+## Check drive access
+
+1. Under **Drives → Register a drive**, choose the ward, enter the plan and review the public details. A site boundary is optional and stays private. Use a real drive for a live submission.
+2. **My drives** shows the organizer’s pending and approved records. Only the owner can change status or record survival. Enter the actual date and count when marking a drive planted. Planted and cancelled are final.
+3. Listed administrators can open **Drives → Approvals** and confirm a reviewed drive. Approval publishes the drive and adds it to the ward marker. Selecting the marker opens the ward’s community reports.
+4. After planting, record dated checks of original trees. A full check shows the survival rate. Partial checks show the inspected and living counts.
+
+For local automated checks, run `npm test`. The frontend tests simulate Google Identity Services, and backend tests use temporary databases and test identities. The application has no test login option.
