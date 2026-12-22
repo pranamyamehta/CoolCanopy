@@ -5,6 +5,7 @@ import App from "./App";
 
 afterEach(() => {
   cleanup();
+  history.replaceState(null, "", "/");
   vi.unstubAllGlobals();
   localStorage.clear();
 });
@@ -63,6 +64,7 @@ it("keeps public browsing usable when sign-in is unconfigured", async () => {
 });
 
 it("flags either metric below 90% and distinguishes recent and seasonal gaps", async () => {
+  history.replaceState(null, "", "/?view=coverage");
   const layers = {
     release: "test",
     layers: ["temperature", "ndvi"],
@@ -124,4 +126,49 @@ it("flags either metric below 90% and distinguishes recent and seasonal gaps", a
   expect(screen.queryByText(/Observed /)).toBeNull();
   expect(screen.getByText("partial data")).toBeTruthy();
   expect(screen.queryByText(/Last 90 days/)).toBeNull();
+});
+
+it("uses published averages, resolves a verified alias and shows the original hotspot rule", async () => {
+  const metric = { mean: 30, coverage: 1, recent: 1 };
+  const ward = {
+    id: "a",
+    name: "A",
+    aliases: ["match"],
+    temperature: { ...metric, mean: 31 },
+    ndvi: { ...metric, mean: 0.4 },
+  };
+  const municipality = { temperature: metric, ndvi: { ...metric, mean: 0.5 } };
+  const layers = {
+    release: "test",
+    layers: ["temperature", "ndvi"],
+    periods: ["current"],
+    last_updated: "2026-01-01",
+  };
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string) => {
+      if (path.endsWith("/cities")) return Response.json(cities);
+      if (path.endsWith("/layers")) return Response.json(layers);
+      if (path.includes("/areas?"))
+        return Response.json({
+          release: "test",
+          total: 1,
+          items: [ward],
+          municipality,
+        });
+      if (path.includes("/drives?")) return Response.json([]);
+      return new Response(null, { status: 503 });
+    }),
+  );
+  render(<App />);
+  await screen.findByText("30.0°C");
+  expect(screen.getByText(/1 of 1 wards are warmer/)).toBeTruthy();
+  await screen.findByText(/Map unavailable/);
+  const input = screen.getByLabelText("Search areas");
+  fireEvent.change(input, { target: { value: "Match" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await screen.findByText("No approved drives here yet.");
+  expect(location.search).toContain("ward=a");
+  expect(screen.getByRole("combobox", { name: "Compare" })).toBeTruthy();
 });

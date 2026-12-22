@@ -1,0 +1,19 @@
+# CoolCanopy design system
+
+Use the shared theme in [style.css](frontend/src/style.css) and the [Button component](frontend/src/components/ui/button.tsx). The Home page pairs a Leaflet map with a searchable, keyboard-accessible list. The two views share selection, period and layer.
+
+## Visual language
+
+- Use Manrope for headings, labels and measurements. Use bold headings, regular sentence case and tabular figures for comparisons.
+- Use `--surface` for panels, `--canvas` for the map background, `--ink` and `--sub` for text, and `--line` for dividers. Use `--accent` for primary actions and `--warm` for heat readings. The night theme overrides these values.
+- Pair Lucide icons with short labels. Give icon-only buttons accessible names. Use visible focus outlines and keep the search and list usable when boundaries cannot load.
+- Keep movement short. Respect reduced motion for entrances, transitions and map zoom. At 800 px and below the information panel collapses under the map.
+- The skyline is decorative. Only the verified ward polygons and their interior label points describe geography.
+
+## Map and measurement rules
+
+Use the shared [measurement helpers](frontend/src/explore.ts). The legend spans the current period’s ward means. Green indicates cooler surfaces or higher greenness. The opposite extreme uses stripes. Read the numeric labels when comparing periods because the endpoints change. Dashed outlines and text identify partial coverage. A ward fill represents the whole ward average and cannot identify a particular street or planting site.
+
+Show current observation dates separately from publication time. Seasonal views use the published composite window. NDVI is a vegetation index. Avoid interpreting it as a percentage or inferring why a particular ward is hot from a single observation.
+
+Use the published priority order. Explain the equal weighting of heat and low greenness. Require a ground check and permission before planting. The Home list of hottest wards is a short preview. It does not redefine the API hotspot rule.

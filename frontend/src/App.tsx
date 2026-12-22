@@ -1,8 +1,11 @@
 import { WardCoverage, type Publication } from "./WardCoverage";
+import { Explore } from "./Explore";
 import Account from "./Account";
 import { useState, useEffect, useRef } from "react";
 import {
-  Trees,
+  Map as MapIcon,
+  Sprout,
+  ChartNoAxesColumn,
   MapPin,
   Moon,
   Sun,
@@ -24,10 +27,40 @@ async function get(path: string, signal: AbortSignal) {
 export default function App() {
   const [dark, setDark] = useState(() => localStorage.theme === "dark");
   const [cities, setCities] = useState<City[]>([]);
-  const [selected, setSelected] = useState("");
-  const [heat, setHeat] = useState(true);
+  const query = new URLSearchParams(location.search);
+  const [page, setPage] = useState(() =>
+    ["plant", "coverage"].includes(query.get("view") ?? "")
+      ? query.get("view")!
+      : "home",
+  );
+  const [selected, setSelected] = useState(query.get("city") ?? "");
+  const [heat, setHeat] = useState(query.get("layer") !== "ndvi");
   const [attempt, retry] = useState(0);
-  const [period, setPeriod] = useState("current");
+  const [period, setPeriod] = useState(
+    page === "plant" ? "current" : (query.get("period") ?? "current"),
+  );
+  const [visit, bump] = useState(0);
+  function navigate(view: string) {
+    const u = new URL(location.href);
+    u.searchParams.delete("ward");
+    history.replaceState(null, "", u);
+    if (view === "plant") setPeriod("current");
+    setPage(view);
+    bump((n) => n + 1);
+  }
+  useEffect(() => {
+    const url = new URL(location.href);
+    for (const [key, value] of Object.entries({
+      view: page === "home" ? "" : page,
+      city: selected,
+      period: period === "current" ? "" : period,
+      layer: heat ? "" : "ndvi",
+    })) {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    history.replaceState(null, "", url);
+  }, [page, selected, period, heat]);
   const [publication, setPublication] = useState<Publication | null>(null);
   const [status, setStatus] = useState<"loading" | "error" | "empty" | "ready">(
     "loading",
@@ -41,7 +74,7 @@ export default function App() {
       const list: City[] = await get("", signal);
       if (signal.aborted) return;
       setCities(list);
-      const id = selected || list[0].id;
+      const id = list.find((c) => c.id === selected)?.id || list[0].id;
       const base = "/" + encodeURIComponent(id);
       const result = await get(base + "/layers", signal);
       if (signal.aborted) return;
@@ -49,6 +82,11 @@ export default function App() {
         setStatus("empty");
         return;
       }
+      if (!result.periods.includes(period)) {
+        setPeriod("current");
+        return;
+      }
+      let municipality;
       const wards: Publication["wards"] = [];
       let windowDates: Publication["window"];
       while (true) {
@@ -64,10 +102,18 @@ export default function App() {
         if (page.release !== result.release || !page.items.length)
           throw Error("Incomplete release");
         windowDates = page.window;
+        municipality = page.municipality;
         wards.push(...page.items);
         if (wards.length >= page.total) break;
       }
-      setPublication({ ...result, wards, window: windowDates });
+      setPublication({
+        ...result,
+        wards,
+        window: windowDates,
+        municipality,
+        base: "/api/v1/cities" + base,
+        city: list.find((c) => c.id === id)?.name,
+      });
       setStatus("ready");
     }
     load().catch(() => {
@@ -83,15 +129,31 @@ export default function App() {
   }[status];
   return (
     <div className={dark ? "night" : ""}>
-      <header className="flex items-center gap-1 px-2 min-[380px]:gap-2 min-[380px]:px-4 sm:px-9 h-18">
-        <span className="brand">
-          <Trees size={24} />
-        </span>
-        <strong className="mr-auto text-base min-[380px]:text-lg sm:text-xl tracking-tight">
+      <header className="mast">
+        <button className="wordmark" onClick={() => navigate("home")}>
+          <img src="/canopy.svg" alt="" />
           CoolCanopy
-        </strong>
+        </button>
+        <nav aria-label="Main">
+          {(
+            [
+              ["home", "Explore", MapIcon],
+              ["plant", "Where to plant", Sprout],
+              ["coverage", "Coverage", ChartNoAxesColumn],
+            ] as const
+          ).map(([id, label, Icon]) => (
+            <button
+              aria-current={page === id ? "page" : undefined}
+              key={id}
+              onClick={() => navigate(id)}
+            >
+              <Icon />
+              {label}
+            </button>
+          ))}
+        </nav>
         {cities.length > 0 && (
-          <div className="flex items-center gap-1 text-sm font-bold">
+          <div className="city">
             <MapPin className="max-[380px]:hidden" size={16} />
             {cities.length === 1 ? (
               cities[0].name
@@ -100,6 +162,7 @@ export default function App() {
                 aria-label="City"
                 value={selected || cities[0].id}
                 onChange={(e) => {
+                  navigate("home");
                   setSelected(e.target.value);
                   setPeriod("current");
                 }}
@@ -115,7 +178,7 @@ export default function App() {
         )}
         <Button
           variant="ghost"
-          className="sm:ml-4 border border-current/15"
+          className="mode"
           aria-label={dark ? "Use light mode" : "Use dark mode"}
           onClick={() => {
             localStorage.theme = dark ? "light" : "dark";
@@ -126,70 +189,89 @@ export default function App() {
         </Button>
         <Account />
       </header>
-      <main className="relative isolate flex flex-col items-center justify-between gap-6 py-6 px-3">
-        <div
-          role="group"
-          aria-label="Map layer"
-          className="panel flex p-1 rounded-full"
-        >
-          <Button
-            aria-pressed={heat}
-            variant={heat ? "primary" : "ghost"}
-            onClick={() => setHeat(true)}
-          >
-            <Thermometer />
-            Heat
-          </Button>
-          <Button
-            aria-pressed={!heat}
-            variant={!heat ? "primary" : "ghost"}
-            onClick={() => setHeat(false)}
-          >
-            <Leaf />
-            Green cover
-          </Button>
-        </div>
-        {status === "ready" && publication ? (
-          <WardCoverage
+      {status === "ready" &&
+      publication &&
+      publication.municipality &&
+      page !== "coverage" ? (
+        <main>
+          <Explore
+            key={visit}
             data={publication}
             period={period}
-            changePeriod={setPeriod}
             heat={heat}
+            setHeat={setHeat}
+            changePeriod={setPeriod}
+            ranked={page === "plant"}
+            navigate={navigate}
+            about={() => info.current?.showModal()}
           />
-        ) : (
-          <section className="text-center px-3">
-            <img src="/grove.svg" className="w-56 mx-auto mb-4" alt="" />
-            <h1
-              role="status"
-              className="text-2xl sm:text-3xl font-extrabold tracking-tight"
+        </main>
+      ) : (
+        <main className="other relative isolate flex flex-col items-center justify-between gap-6 py-6 px-3">
+          <div
+            role="group"
+            aria-label="Map layer"
+            className="panel flex p-1 rounded-full"
+          >
+            <Button
+              aria-pressed={heat}
+              variant={heat ? "primary" : "ghost"}
+              onClick={() => setHeat(true)}
             >
-              {title}
-            </h1>
-            {status === "empty" && (
-              <p className="mt-2">
-                {heat ? "Ground surface temperature" : "Green cover"} will
-                appear here
-                <br />
-                once the data is verified.
-              </p>
-            )}
-            {status !== "loading" && (
-              <Button className="mt-6" onClick={() => retry(attempt + 1)}>
-                <RefreshCw />
-                {status === "error" ? "Try again" : "Check for updates"}
-              </Button>
-            )}
-          </section>
-        )}
-        <Button
-          className="panel self-end sm:mr-4"
-          variant="ghost"
-          onClick={() => info.current?.showModal()}
-        >
-          <Info />
-          About the layers
-        </Button>
-      </main>
+              <Thermometer />
+              Heat
+            </Button>
+            <Button
+              aria-pressed={!heat}
+              variant={!heat ? "primary" : "ghost"}
+              onClick={() => setHeat(false)}
+            >
+              <Leaf />
+              Green cover
+            </Button>
+          </div>
+          {status === "ready" && publication ? (
+            <WardCoverage
+              data={publication}
+              period={period}
+              changePeriod={setPeriod}
+              heat={heat}
+            />
+          ) : (
+            <section className="text-center px-3">
+              <img src="/grove.svg" className="w-56 mx-auto mb-4" alt="" />
+              <h1
+                role="status"
+                className="text-2xl sm:text-3xl font-extrabold tracking-tight"
+              >
+                {title}
+              </h1>
+              {status === "empty" && (
+                <p className="mt-2">
+                  {heat ? "Ground surface temperature" : "Green cover"} will
+                  appear here
+                  <br />
+                  once the data is verified.
+                </p>
+              )}
+              {status !== "loading" && (
+                <Button className="mt-6" onClick={() => retry(attempt + 1)}>
+                  <RefreshCw />
+                  {status === "error" ? "Try again" : "Check for updates"}
+                </Button>
+              )}
+            </section>
+          )}
+          <Button
+            className="panel self-end sm:mr-4"
+            variant="ghost"
+            onClick={() => info.current?.showModal()}
+          >
+            <Info />
+            About the layers
+          </Button>
+        </main>
+      )}
       <dialog
         ref={info}
         aria-labelledby="about"
@@ -206,6 +288,31 @@ export default function App() {
         <h2 id="about" className="font-bold text-xl mb-5">
           About the layers
         </h2>
+        {status === "ready" && publication?.municipality && (
+          <>
+            <strong>Hotspots</strong>
+            <p className="mb-4">
+              {
+                publication.wards.filter(
+                  (w) =>
+                    (w.temperature?.mean ?? -Infinity) >
+                    (publication.municipality.temperature?.mean ?? Infinity),
+                ).length
+              }{" "}
+              of {publication.wards.length} wards are warmer than the citywide
+              average. Each ward counts once. The city average uses all valid
+              pixels.
+            </p>
+            <strong>Ward averages</strong>
+            <p className="mb-4">
+              The scale spans ward averages for the selected period. Stripes
+              mark the orange-red end. Dashed edges mean partial data.{" "}
+              {period === "current"
+                ? "Gaps in the last 90 days use valid observations up to a year old."
+                : "Each season uses the median at each pixel."}
+            </p>
+          </>
+        )}
         <strong>Heat</strong>
         <p className="mb-4">
           Satellites measure ground surface temperature in °C. The air can feel
@@ -216,6 +323,23 @@ export default function App() {
           NDVI measures how green vegetation looks to a satellite. It does not
           measure the percentage of tree cover.
         </p>
+        {publication?.sources?.map((src) => (
+          <a
+            className="block underline mt-2 text-sm"
+            key={src.url}
+            href={src.url}
+          >
+            {src.licence} · {src.collection}
+          </a>
+        ))}
+        {publication && (
+          <a
+            className="block underline mt-2 text-sm"
+            href={publication.base + "/sources"}
+          >
+            Sources and licences
+          </a>
+        )}
       </dialog>
     </div>
   );

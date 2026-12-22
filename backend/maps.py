@@ -12,6 +12,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
+from shapely.geometry import shape
 
 from .raster import render
 
@@ -113,6 +114,8 @@ def layers(s: S):
     return {
         **s.publication,
         "observations": s.rows("current")[None],
+        "boundary_version": s.settings["wards"]["sha256"],
+        "boundary_source": s.settings["wards"]["publisher"],
         "sources": s.meta["sources"],
         "units": {"temperature": "ground surface temperature (°C)", "ndvi": "unitless"},
         "legend": {"temperature": [15, 55], "ndvi": [-1, 1], "age": "days at cutoff"},
@@ -163,6 +166,35 @@ def download(s: S, release: str, asset: str):
     raise HTTPException(404, "Unknown release or asset")
 
 
+@lru_cache(maxsize=8)
+def ward_features(config, city):
+    _, wards = boundaries(config, city)
+    features = []
+    for key, ward in wards.items():
+        point = shape(ward["geometry"]).representative_point()
+        features.append(
+            {
+                "type": "Feature",
+                "geometry": ward["geometry"],
+                "properties": {"id": key, "anchor": [point.y, point.x]},
+            }
+        )
+    return json.dumps(
+        {"type": "FeatureCollection", "features": features}, separators=(",", ":")
+    )
+
+
+@router.get("/ward-map")
+def ward_map(s: S, request: Request, version: str):
+    if version != s.settings["wards"]["sha256"]:
+        raise HTTPException(409, "Reload to use the latest boundaries")
+    return Response(
+        ward_features(request.app.state.config, s.city),
+        media_type="application/geo+json",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
 @router.get("/areas")
 def areas(
     s: S,
@@ -186,6 +218,7 @@ def areas(
             matches.append(s.area(key, rows))
     return {
         "total": len(matches),
+        "municipality": rows.get(None),
         "items": matches[offset : offset + limit],
         "period": period,
         "window": s.window(period),
