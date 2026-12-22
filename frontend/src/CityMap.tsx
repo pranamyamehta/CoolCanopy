@@ -1,6 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { useReducedMotion } from "./Motion";
+import {
+  crossfade,
+  pulse,
+  loadOpening,
+  startOpening,
+  type Opening,
+} from "./mapMotion";
 import { Plus, Minus, Scan, Info } from "lucide-react";
 import { percent, type Publication, type Ward } from "./WardCoverage";
 import {
@@ -43,17 +51,25 @@ export default function CityMap({
   const last = latest ? metric?.last : data.window?.end;
 
   const url = data.base + "/ward-map?version=" + data.boundary_version;
-  const [geo, setGeo] = useState<FeatureCollection>();
+  const reduced = useReducedMotion();
+  const [geo, setGeo] = useState<{
+    features: FeatureCollection;
+    opening?: Opening;
+  }>();
+  const draw = useRef<((view: View) => void) | null>(null);
+  const cityId = data.cityId;
   useEffect(() => {
     const controller = new AbortController();
+    const intro = loadOpening(cityId, controller.signal);
     fetch(url, { signal: controller.signal })
       .then((r) => {
         if (!r.ok) throw Error();
         return r.json();
       })
-      .then((g) => {
+      .then(async (g) => {
+        const opening = await intro;
         if (!controller.signal.aborted) {
-          setGeo(g);
+          setGeo({ features: g, opening });
           setState("ready");
         }
       })
@@ -61,167 +77,29 @@ export default function CityMap({
         if (!controller.signal.aborted) setState("error");
       });
     return () => controller.abort();
-  }, [url, retry]);
-  useEffect(() => {
+  }, [url, retry, cityId]);
+  useLayoutEffect(() => {
     if (!geo || !el.current) return;
-    const m = L.map(el.current, {
-      zoomControl: false,
-      attributionControl: false,
-      zoomSnap: 0.05,
-      zoomDelta: 0.5,
-      minZoom: 1,
-      maxZoom: 18,
-      scrollWheelZoom: true,
-      zoomAnimation: !matchMedia("(prefers-reduced-motion: reduce)").matches,
-    });
-    map.current = m;
-    const lookup = new Map(data.wards.map((w) => [w.id, w]));
-    const limits = range(data.wards, heat);
-    const anchors: { ward: Ward; pos: L.LatLng }[] = [];
-    const hotspots = new Set(data.hotspotIds);
-    const outlined: L.Polygon[] = [];
-    let focus: L.Polygon | undefined;
-    const group = L.geoJSON(geo, {
-      onEachFeature: (feature, path) => {
-        const w = lookup.get(feature.properties.id);
-        if (!w) return;
-        const p = path as L.Polygon;
-        const chosen = active?.id === w.id;
-        const hotspot = heat && hotspots.has(w.id);
-        if (hotspot) outlined.push(p);
-        const style = {
-          color: hotspot ? "#211730" : chosen ? "#1256d2" : "#ffffff",
-          weight: chosen ? 3.5 : hotspot ? 2 : 0.9,
-          opacity: 1,
-          fillColor: shade(w, heat, limits),
-          fillOpacity: 1,
-          dashArray: partial(w) ? "3 3" : "",
-        };
-        p.setStyle(style);
-        if (chosen) focus = p;
-        const tip = document.createElement("strong");
-        tip.textContent =
-          w.name +
-          " · " +
-          reading(w, heat) +
-          (hotspot ? " · hotspot" : "") +
-          (partial(w) ? " · partial data" : "");
-        p.bindTooltip(tip, { sticky: true, direction: "top" });
-        p.on("mouseover", () =>
-          p.setStyle({ weight: 2.5, color: hotspot ? "#211730" : "#1256d2" }),
-        )
-          .on("mouseout", () => p.setStyle(style))
-          .on("click", () => pick(w));
-        anchors.push({ ward: w, pos: L.latLng(feature.properties.anchor) });
-      },
-    }).addTo(m);
-    const all = group.getBounds();
-    if (!all.isValid()) {
-      m.remove();
-      return;
-    }
-    const fit = () => {
-      const small = m.getSize().x < 600;
-      m.setMinZoom(1);
-      m.fitBounds(all, {
-        paddingTopLeft: [
-          small ? 6 : 38,
-          window.matchMedia("(max-width:800px)").matches ? 58 : 82,
-        ],
-        paddingBottomRight: [small ? 10 : 60, small ? 118 : 124],
-        animate: false,
-      });
-      m.setMinZoom(m.getZoom() - 1);
-    };
-    reset.current = fit;
-    fit();
-    // Keep neighbouring fills from painting over hotspot edges.
-    outlined.forEach((p) => p.bringToFront());
-    group.eachLayer((layer) => {
-      const polygon = layer as L.Polygon;
-      polygon
-        .getElement()
-        ?.setAttribute("data-ward", polygon.feature?.properties.id);
-    });
-    if (focus) {
-      focus.bringToFront();
-      m.fitBounds(focus.getBounds(), {
-        padding: [65, 95],
-        maxZoom: m.getZoom() + 2.4,
-        animate: false,
-      });
-    }
-    const pins = L.layerGroup().addTo(m);
-    const getter = heat ? temp : vegetation;
-    anchors.sort(
-      (a, b) => (getter(b.ward) ?? -Infinity) - (getter(a.ward) ?? -Infinity),
-    );
-    const labels = () => {
-      pins.clearLayers();
-      const size = m.getSize();
-      const boxes: L.Point[] = [];
-      const primary = active ?? anchors[0]?.ward;
-      const candidates = active
-        ? anchors.filter((a) => a.ward.id === active.id)
-        : anchors.flatMap((a, i) => [a, anchors[anchors.length - 1 - i]]);
-      for (const { ward, pos } of candidates) {
-        const point = m.latLngToContainerPoint(pos);
-        const main = ward.id === primary.id;
-        if (
-          point.x < 72 ||
-          point.x > size.x - 72 ||
-          point.y < 110 ||
-          point.y > size.y - 112
-        )
-          continue;
-        if (
-          boxes.some(
-            (p) =>
-              Math.abs(p.x - point.x) < 155 && Math.abs(p.y - point.y) < 105,
-          )
-        )
-          continue;
-        if (!main && ward.name.length > 16) continue;
-        boxes.push(point);
-        const label = document.createElement("div");
-        label.className = "map-tag" + (main ? " featured" : "");
-        label.textContent = ward.name;
-        const b = document.createElement("b");
-        b.textContent = reading(ward, heat);
-        label.append(b);
-        L.marker(pos, {
-          icon: L.divIcon({
-            html: label,
-            className: "label-anchor",
-            iconSize: [0, 0],
-          }),
-          title: ward.name,
-          alt: ward.name,
-          autoPanOnFocus: false,
-        })
-          .on("click", () => pick(ward))
-          .addTo(pins);
-        if (boxes.length >= (size.x < 600 ? 2 : 5)) break;
-      }
-    };
-    labels();
-    m.on("moveend", labels);
-    const observer = new ResizeObserver(() => {
-      m.invalidateSize();
-      if (!active) fit();
-    });
-    observer.observe(el.current);
+    const scene = createScene(el.current, geo.features, geo.opening, reduced);
+    map.current = scene.map;
+    reset.current = scene.fit;
+    draw.current = scene.draw;
     return () => {
-      observer.disconnect();
-      m.remove();
+      scene.dispose();
+      draw.current = null;
       map.current = null;
     };
-  }, [geo, data, heat, active, pick]);
+  }, [geo, reduced]);
+  useLayoutEffect(() => {
+    draw.current?.({ data, heat, active, pick });
+  }, [geo, reduced, data, heat, active, pick]);
   return (
     <>
       <div ref={el} className="geo" aria-label="Interactive ward map" />
       {state !== "ready" && (
-        <div className="map-state">
+        <div
+          className={state === "loading" ? "map-state skeleton" : "map-state"}
+        >
           {state === "loading" ? (
             "Loading boundaries…"
           ) : (
@@ -286,4 +164,237 @@ export default function CityMap({
       </button>
     </>
   );
+}
+
+type View = Pick<Props, "data" | "heat" | "active" | "pick">;
+
+// A single Leaflet instance owns the projected geometry throughout playback.
+function createScene(
+  el: HTMLDivElement,
+  geo: FeatureCollection,
+  opening: Opening | undefined,
+  reduced: boolean,
+) {
+  const m = L.map(el, {
+    zoomControl: false,
+    attributionControl: false,
+    zoomSnap: 0.05,
+    zoomDelta: 0.5,
+    minZoom: 1,
+    maxZoom: 18,
+    scrollWheelZoom: true,
+    zoomAnimation: !reduced,
+  });
+  let current: View;
+  let wards = new Map<string, Ward>();
+  const paths = new Map<string, L.Polygon>();
+  const pins = L.layerGroup().addTo(m);
+  const group = L.geoJSON(geo, {
+    onEachFeature(feature, layer) {
+      const id = feature.properties.id;
+      const polygon = layer as L.Polygon;
+      paths.set(id, polygon);
+      polygon.on("click", () => {
+        const ward = wards.get(id);
+        if (ward) current.pick(ward);
+      });
+    },
+  }).addTo(m);
+  const all = group.getBounds();
+  const bottom = () =>
+    el.parentElement?.querySelector(".timeline") ? 177 : 120;
+  let baseZoom = 1;
+  function padding(): L.FitBoundsOptions {
+    const small = m.getSize().x < 600;
+    return {
+      paddingTopLeft: [
+        small ? 6 : 38,
+        matchMedia("(max-width:800px)").matches ? 58 : 82,
+      ],
+      paddingBottomRight: [small ? 10 : 60, bottom()],
+    };
+  }
+  function fit() {
+    m.setMinZoom(1);
+    m.fitBounds(all, { ...padding(), animate: false });
+    baseZoom = m.getZoom();
+    m.setMinZoom(baseZoom - 1);
+  }
+  fit();
+  paths.forEach((path, id) => path.getElement()?.setAttribute("data-ward", id));
+  let outlined: L.Polygon[] = [];
+  let glow: HTMLCanvasElement | undefined;
+  let fade: HTMLCanvasElement | undefined;
+  let skip: (() => void) | undefined;
+  function clearEffects() {
+    glow?.remove();
+    fade?.remove();
+    skip?.();
+    skip = undefined;
+  }
+  function refresh() {
+    if (!current) return;
+    glow?.remove();
+    if (!reduced && outlined.length) glow = pulse(m, outlined);
+    const { heat, active } = current;
+    const anchors: { ward: Ward; pos: L.LatLng }[] = [];
+    for (const [id, polygon] of paths) {
+      const ward = wards.get(id);
+      if (ward)
+        anchors.push({
+          ward,
+          pos: L.latLng(polygon.feature?.properties.anchor),
+        });
+    }
+    if (!anchors.length) return;
+    const lowerEdge = bottom();
+    const getter = heat ? temp : vegetation;
+    anchors.sort(
+      (a, b) => (getter(b.ward) ?? -Infinity) - (getter(a.ward) ?? -Infinity),
+    );
+
+    pins.clearLayers();
+    const size = m.getSize();
+    const boxes: L.Point[] = [];
+    const primary = active ?? anchors[0]?.ward;
+    const candidates = active
+      ? anchors.filter((a) => a.ward.id === active.id)
+      : anchors.flatMap((a, i) => [a, anchors[anchors.length - 1 - i]]);
+    for (const { ward, pos } of candidates) {
+      const point = m.latLngToContainerPoint(pos);
+      const main = ward.id === primary.id;
+      if (
+        point.x < 72 ||
+        point.x > size.x - 72 ||
+        point.y < 110 ||
+        point.y > size.y - lowerEdge + 10
+      )
+        continue;
+      if (
+        boxes.some(
+          (p) => Math.abs(p.x - point.x) < 155 && Math.abs(p.y - point.y) < 105,
+        )
+      )
+        continue;
+      if (!main && ward.name.length > 16) continue;
+      boxes.push(point);
+      const label = document.createElement("div");
+      label.className = "map-tag" + (main ? " featured" : "");
+      label.textContent = ward.name;
+      const b = document.createElement("b");
+      b.textContent = reading(ward, heat);
+      label.append(b);
+      L.marker(pos, {
+        icon: L.divIcon({
+          html: label,
+          className: "label-anchor",
+          iconSize: [0, 0],
+        }),
+        title: ward.name,
+        alt: ward.name,
+        autoPanOnFocus: false,
+      })
+        .on("click", () => current.pick(ward))
+        .addTo(pins);
+      if (boxes.length >= (size.x < 600 ? 2 : 5)) break;
+    }
+  }
+  function draw(next: View) {
+    const before = current;
+    const { data, heat, active } = next;
+    const changed = before && (before.data !== data || before.heat !== heat);
+    const moved = before?.active?.id !== active?.id;
+    clearEffects();
+    if (changed && !moved && !reduced) {
+      fade = crossfade(m, [...paths.values()]);
+    }
+    current = next;
+    function stroke(id: string, hotspot: boolean) {
+      const chosen = active?.id === id;
+      return {
+        color: hotspot ? "#211730" : chosen ? "#1256d2" : "#ffffff",
+        weight: chosen ? 3.5 : hotspot ? 2 : 0.9,
+      };
+    }
+    if (before && !changed) {
+      // Only the two selection strokes can change during a ward flight.
+      for (const ward of [before.active, active]) {
+        const path = ward && paths.get(ward.id);
+        if (ward && path)
+          path.setStyle(stroke(ward.id, outlined.includes(path)));
+      }
+    } else {
+      wards = new Map(data.wards.map((w) => [w.id, w]));
+      const limits = range(data.wards, heat);
+      const hotspots = new Set(data.hotspotIds);
+      outlined = [];
+      for (const [id, path] of paths) {
+        const w = wards.get(id);
+        if (!w) continue;
+        const hotspot = heat && hotspots.has(id);
+        if (hotspot) outlined.push(path);
+        path.setStyle({
+          ...stroke(id, hotspot),
+          opacity: 1,
+          fillColor: shade(w, heat, limits),
+          fillOpacity: 1,
+          dashArray: partial(w) ? "3 3" : "",
+        });
+        const tip = document.createElement("strong");
+        tip.textContent =
+          w.name +
+          " · " +
+          reading(w, heat) +
+          (hotspot ? " · hotspot" : "") +
+          (partial(w) ? " · partial data" : "");
+        if (path.getTooltip()) path.setTooltipContent(tip);
+        else path.bindTooltip(tip, { sticky: true, direction: "top" });
+      }
+    }
+    if (!before || changed || before.active)
+      outlined.forEach((path) => path.bringToFront());
+    const focus = active && paths.get(active.id);
+    focus?.bringToFront();
+    if (moved) {
+      const options = {
+        ...padding(),
+        maxZoom: baseZoom + 2.4,
+        animate: !reduced && !!before,
+        duration: 0.55,
+      };
+      pins.clearLayers();
+      m.flyToBounds(focus?.getBounds() ?? all, options);
+    } else {
+      refresh();
+    }
+    if (!before && !active && opening && !reduced) {
+      skip = startOpening(m, opening, data, all.getCenter(), [
+        ...paths.values(),
+      ]);
+    }
+  }
+  m.on("zoomstart", () => el.classList.add("zooming"));
+  m.on("zoomend", () => el.classList.remove("zooming"));
+  m.on("movestart", clearEffects);
+  m.on("moveend", refresh);
+  let lastSize = m.getSize();
+  const observer = new ResizeObserver(() => {
+    const size = L.point(el.clientWidth, el.clientHeight);
+    if (lastSize.equals(size)) return;
+    lastSize = size;
+    clearEffects();
+    m.invalidateSize();
+    if (!current?.active) fit();
+  });
+  observer.observe(el);
+  return {
+    map: m,
+    draw,
+    fit,
+    dispose() {
+      observer.disconnect();
+      clearEffects();
+      m.remove();
+    },
+  };
 }

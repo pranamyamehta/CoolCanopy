@@ -270,7 +270,7 @@ aside {
   z-index: -1;
   background: linear-gradient(90deg, #fff5e6 20%, transparent 70%);
 }
-.scene span:last-child {
+.scene > span:last-child {
   font-size: 11px;
   background: #fff5e6bf;
   align-self: flex-start;
@@ -302,7 +302,7 @@ aside {
   color: var(--warm);
   fill: var(--peach);
 }
-.hotspot-toggle span {
+.hotspot-toggle > span {
   background: var(--peach);
   color: var(--warm);
   font-size: 12px;
@@ -484,7 +484,6 @@ th {
   z-index: 0;
   background: transparent;
   font-family: inherit;
-  animation: appear 0.55s;
 }
 .toolbar {
   position: absolute;
@@ -1023,4 +1022,259 @@ th {
   .action > button {
     margin-top: 10px;
   }
+}
+
+/* Translucent surfaces stay legible in browsers without backdrop filters. */
+@supports (backdrop-filter: blur(1px)) {
+  .legend,
+  .timeline,
+  .switch,
+  .period,
+  .zoom,
+  .results,
+  .map-tag:not(.featured),
+  dialog {
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    backdrop-filter: blur(12px);
+  }
+}
+.timeline {
+  position: absolute;
+  bottom: 108px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(410px, 94%);
+  padding: 6px 18px 6px 10px;
+  color: var(--ink);
+  background-color: color-mix(in srgb, var(--surface) 94%, transparent);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  border-radius: 15px;
+}
+.timeline > button {
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--surface);
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+}
+.timeline svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+.track {
+  flex: 1;
+  min-width: 0;
+}
+.track input {
+  display: block;
+  width: calc(100% - 22px);
+  height: 20px;
+  margin: auto;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.track .unset {
+  opacity: 0.55;
+}
+.track > div {
+  display: flex;
+  justify-content: space-between;
+}
+.track button {
+  width: 38px;
+  font-weight: 650;
+  font-size: 11px;
+  color: var(--sub);
+  border-radius: 5px;
+}
+.track button[aria-pressed="true"] {
+  color: var(--surface);
+  background: var(--accent);
+}
+.ward-rows button {
+  position: relative;
+}
+.rank-bar {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: var(--accent);
+  border-radius: 3px;
+  opacity: 0.6;
+  transform-origin: left;
+}
+.skeleton {
+  width: min(300px, 70vw);
+  height: 138px;
+  border-radius: 15px;
+  background: linear-gradient(
+    95deg,
+    var(--line) 25%,
+    var(--soft) 45%,
+    var(--line) 65%
+  );
+  background-size: 250% 100%;
+  margin: 0 auto 16px;
+  mask-image: linear-gradient(
+    black 0 45%,
+    transparent 45% 55%,
+    black 55% 74%,
+    transparent 74% 82%,
+    black 82%
+  );
+}
+.scene strong {
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton {
+    animation: sheen 1.5s linear infinite;
+  }
+  .ward-detail {
+    animation: slide-in 0.28s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .scene,
+  .why,
+  .action,
+  .ward-rows button:nth-child(-n + 8) {
+    animation: rise 0.32s ease-out backwards;
+  }
+  .why {
+    animation-delay: 70ms;
+  }
+  .action {
+    animation-delay: 140ms;
+  }
+  .ward-rows button:nth-child(-n + 12) .rank-bar {
+    animation: grow-bar 0.5s ease-out backwards;
+    animation-delay: inherit;
+  }
+}
+@keyframes sheen {
+  to {
+    background-position: -167% 0;
+  }
+}
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes grow-bar {
+  from {
+    transform: scaleX(0);
+  }
+}
+@media (max-width: 900px) {
+  .timeline {
+    bottom: 119px;
+    width: min(350px, 94%);
+    padding: 4px 8px;
+    gap: 6px;
+  }
+  .track button {
+    width: 34px;
+    font-size: 10px;
+  }
+  .track input {
+    width: calc(100% - 18px);
+  }
+}
+@media (max-width: 800px) {
+  .map-wrap:has(.timeline) {
+    height: clamp(416px, 56dvh, 635px);
+  }
+  .workspace:has(.folded) .map-wrap:has(.timeline) {
+    height: max(385px, calc(100dvh - var(--header) - 108px));
+  }
+}
+
+.map-frame,
+.opening {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  width: 100%;
+  height: 100%;
+  z-index: 450;
+}
+.opening {
+  z-index: 800;
+  background: var(--canvas);
+  overflow: hidden;
+  pointer-events: auto;
+  cursor: default;
+}
+.opening button,
+.opening small {
+  position: absolute;
+  z-index: 460;
+  bottom: 12px;
+  left: 14px;
+  color: var(--ink);
+  background: var(--surface);
+  padding: 5px 10px;
+  border-radius: 12px;
+}
+.opening button {
+  pointer-events: auto;
+  left: auto;
+  right: 14px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+}
+.map-wrap:has(.opening) > :not(.geo) {
+  visibility: hidden;
+}
+.outline-pulse {
+  opacity: 0.13;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .outline-pulse {
+    animation: breath 3s ease-in-out infinite;
+  }
+  @media (hover: hover) {
+    .geo path[data-ward]:hover {
+      transform: translateY(-2px);
+      filter: drop-shadow(0 3px 3px #1b342f88) drop-shadow(0 0 2px #fff);
+      stroke-width: 2.5px;
+      transition:
+        transform 0.16s ease,
+        filter 0.16s;
+    }
+  }
+}
+@keyframes breath {
+  0%,
+  100% {
+    opacity: 0.04;
+  }
+  50% {
+    opacity: 0.31;
+  }
+}
+
+/* Avoid recalculating the backdrop for every frame of a zoom. */
+.map-wrap:has(.zooming)
+  :is(.switch, .legend, .timeline, .zoom, .period) {
+  backdrop-filter: none;
+  background: var(--surface);
 }

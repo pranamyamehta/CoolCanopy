@@ -65,12 +65,13 @@ export default function App() {
   const [status, setStatus] = useState<"loading" | "error" | "empty" | "ready">(
     "loading",
   );
+  const cache = useRef(new Map<string, Publication>());
   const info = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     async function load() {
-      setStatus("loading");
+      if (!cache.current.size) setStatus("loading");
       const list: City[] = await get("", signal);
       if (signal.aborted) return;
       setCities(list);
@@ -84,6 +85,13 @@ export default function App() {
       }
       if (!result.periods.includes(period)) {
         setPeriod("current");
+        return;
+      }
+      const key = JSON.stringify([id, result.release, period]);
+      const cached = cache.current.get(key);
+      if (cached) {
+        setPublication({ ...cached, stale: result.stale });
+        setStatus("ready");
         return;
       }
       let municipality;
@@ -108,15 +116,21 @@ export default function App() {
         wards.push(...page.items);
         if (wards.length >= page.total) break;
       }
-      setPublication({
+      const snapshot: Publication = {
         ...result,
+        period,
+        cityId: id,
         wards,
         window: windowDates,
         municipality,
         hotspotIds,
         base: "/api/v1/cities" + base,
-        city: list.find((c) => c.id === id)?.name,
-      });
+        city: list.find((c) => c.id === id)!.name,
+      };
+      if (cache.current.size >= 10)
+        cache.current.delete(cache.current.keys().next().value!);
+      cache.current.set(key, snapshot);
+      setPublication(snapshot);
       setStatus("ready");
     }
     load().catch(() => {
@@ -166,6 +180,8 @@ export default function App() {
                 value={selected || cities[0].id}
                 onChange={(e) => {
                   navigate("home");
+                  cache.current.clear();
+                  setStatus("loading");
                   setSelected(e.target.value);
                   setPeriod("current");
                 }}
@@ -200,7 +216,7 @@ export default function App() {
           <Explore
             key={visit}
             data={publication}
-            period={period}
+            requestedPeriod={period}
             heat={heat}
             setHeat={setHeat}
             changePeriod={setPeriod}
@@ -236,13 +252,18 @@ export default function App() {
           {status === "ready" && publication ? (
             <WardCoverage
               data={publication}
-              period={period}
+              period={publication.period}
               changePeriod={setPeriod}
               heat={heat}
             />
           ) : (
             <section className="text-center px-3">
-              <img src="/grove.svg" className="w-56 mx-auto mb-4" alt="" />
+              {status === "loading" && (
+                <div className="skeleton" aria-hidden="true" />
+              )}
+              {status !== "loading" && (
+                <img src="/grove.svg" className="w-56 mx-auto mb-4" alt="" />
+              )}
               <h1
                 role="status"
                 className="text-2xl sm:text-3xl font-extrabold tracking-tight"
@@ -306,7 +327,7 @@ export default function App() {
               The scale spans ward averages for the selected period. Dark
               outlines on the heat map mark hotspots. Dashed edges mean partial
               data.{" "}
-              {period === "current"
+              {publication?.period === "current"
                 ? "Gaps in the last 90 days use valid observations up to a year old."
                 : "Each season uses the median at each pixel."}
             </p>

@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from "react";
+import { Count, Timeline } from "./Motion";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -97,14 +98,25 @@ function WardRows({
   pick,
   ranked = false,
 }: {
-  rows: (Ward & { rank?: number })[];
+  rows: (Ward & { rank?: number; score?: number })[];
   pick: (w: Ward) => void;
   ranked?: boolean;
 }) {
   return (
     <div className="ward-rows">
       {rows.map((w, i) => (
-        <button key={w.id} onClick={() => pick(w)}>
+        <button
+          key={w.id}
+          onClick={() => pick(w)}
+          style={i < 8 ? { animationDelay: i * 35 + "ms" } : undefined}
+        >
+          {ranked && w.score != null && (
+            <i
+              aria-hidden="true"
+              className="rank-bar"
+              style={{ width: w.score * 100 + "%" }}
+            />
+          )}
           <span className="rank">{ranked ? w.rank : i + 1}</span>
           <span>
             {w.name}
@@ -130,13 +142,14 @@ function Priorities({
   data: Publication;
   pick: (w: Ward) => void;
 }) {
-  const [rows, setRows] = useState<Ward[]>();
+  const [rows, setRows] =
+    useState<(Ward & { rank: number; score: number })[]>();
   const [fail, setFail] = useState(false);
   const [attempt, retry] = useState(0);
   useEffect(() => {
     const ctrl = new AbortController();
     async function load() {
-      const rows: Ward[] = [];
+      const rows: (Ward & { rank: number; score: number })[] = [];
       const wards = new Map(data.wards.map((w) => [w.id, w]));
       while (rows.length < data.wards.length) {
         const res = await fetch(
@@ -146,10 +159,10 @@ function Priorities({
         if (!res.ok) throw Error();
         const page = await res.json();
         if (page.release !== data.release || !page.items.length) throw Error();
-        for (const { id, rank } of page.items) {
+        for (const { id, rank, score } of page.items) {
           const ward = wards.get(id);
           if (!ward) throw Error();
-          rows.push(Object.assign({ rank }, ward));
+          rows.push(Object.assign({ rank, score }, ward));
         }
         if (rows.length >= page.total) break;
       }
@@ -192,7 +205,7 @@ function Priorities({
       ) : rows ? (
         <WardRows ranked rows={rows} pick={pick} />
       ) : (
-        <p>Loading rankings…</p>
+        <div className="skeleton" role="status" aria-label="Loading rankings" />
       )}
     </>
   );
@@ -229,7 +242,19 @@ function Details({
         if (!ctrl.signal.aborted) setDrives(null);
       });
     return () => ctrl.abort();
-  }, [ward, data]);
+  }, [ward.id, data.base]);
+  const options = useMemo(
+    () =>
+      data.wards
+        .filter((w) => w !== ward)
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((w) => (
+          <option value={w.id} key={w.id}>
+            {w.name} · {w.corporation}
+          </option>
+        )),
+    [data.wards, ward],
+  );
   const second = data.wards.find((w) => w.id === compare);
   const metric = heat ? ward.temperature : ward.ndvi;
   return (
@@ -243,14 +268,7 @@ function Details({
         <GitCompareArrows size={18} /> Compare
         <select value={compare} onChange={(e) => setCompare(e.target.value)}>
           <option value="">City average</option>
-          {data.wards
-            .filter((w) => w !== ward)
-            .sort((a, b) => a.name.localeCompare(b.name))
-            .map((w) => (
-              <option value={w.id} key={w.id}>
-                {w.name} · {w.corporation}
-              </option>
-            ))}
+          {options}
         </select>
       </label>
       <table>
@@ -322,7 +340,7 @@ function Details({
 
 export function Explore({
   data,
-  period,
+  requestedPeriod,
   changePeriod,
   heat,
   setHeat,
@@ -331,7 +349,7 @@ export function Explore({
   navigate,
 }: {
   data: Publication;
-  period: string;
+  requestedPeriod: string;
   changePeriod: (p: string) => void;
   heat: boolean;
   setHeat: (v: boolean) => void;
@@ -339,6 +357,8 @@ export function Explore({
   ranked: boolean;
   navigate: (page: string) => void;
 }) {
+  const period = data.period;
+  const [playbackSession, resetPlayback] = useState(0);
   const [id, select] = useState(() =>
     new URLSearchParams(location.search).get("ward"),
   );
@@ -391,8 +411,11 @@ export function Explore({
               <CalendarDays />
               <select
                 aria-label="Observation period"
-                value={period}
-                onChange={(e) => changePeriod(e.target.value)}
+                value={requestedPeriod}
+                onChange={(e) => {
+                  resetPlayback((n) => n + 1);
+                  changePeriod(e.target.value);
+                }}
               >
                 {data.periods.map((p) => (
                   <option key={p} value={p}>
@@ -404,6 +427,15 @@ export function Explore({
             </label>
           )}
         </div>
+        {!ranked && (
+          <Timeline
+            key={playbackSession}
+            periods={data.periods}
+            period={requestedPeriod}
+            change={changePeriod}
+            waiting={period !== requestedPeriod}
+          />
+        )}
         <span className="credit">USGS Landsat · {data.boundary_source}</span>
       </section>
       <aside className={collapsed ? "folded" : ""}>
@@ -416,7 +448,10 @@ export function Explore({
           <ChevronDown />
         </button>
         <SearchBox data={data} pick={pick} />
-        <div className="scroll-panel" key={active?.id ?? String(ranked)}>
+        <div
+          className={active ? "scroll-panel ward-detail" : "scroll-panel"}
+          key={active?.id ?? String(ranked)}
+        >
           {data.stale && (
             <p role="alert">
               Data may be out of date. Showing the last verified release.
@@ -443,7 +478,17 @@ export function Explore({
               <h1>Where is it hot?</h1>
               <div className="scene">
                 <span>{data.city} average</span>
-                <strong>{reading(city, true)}</strong>
+                <strong>
+                  {city.temperature?.mean != null ? (
+                    <Count
+                      value={city.temperature.mean}
+                      digits={1}
+                      suffix="°C"
+                    />
+                  ) : (
+                    "Unavailable"
+                  )}
+                </strong>
                 <span>Ground surface temperature</span>
               </div>
               <div className="subhead">
@@ -454,7 +499,9 @@ export function Explore({
                   onClick={() => setExpanded(!expanded)}
                 >
                   <Flame size={19} /> Hottest 10% of wards
-                  <span>{hottest.length}</span>
+                  <span>
+                    <Count value={hottest.length} />
+                  </span>
                   <ChevronDown size={18} />
                 </button>
                 <button aria-label="How hotspots work" onClick={about}>
