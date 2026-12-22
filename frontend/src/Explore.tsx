@@ -20,7 +20,7 @@ import { Button } from "./components/ui/button";
 import CityMap from "./CityMap";
 import type { Publication, Ward } from "./WardCoverage";
 import { percent } from "./WardCoverage";
-import { reading, vegetation, matches, shortDate, partial } from "./explore";
+import { reading, vegetation, matches, shortDate, partial } from "./wardMetrics";
 
 function SearchBox({
   data,

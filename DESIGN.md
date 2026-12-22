@@ -12,7 +12,7 @@ Use the shared theme in [style.css](frontend/src/style.css) and the [Button comp
 
 ## Map and measurement rules
 
-Use the shared [measurement helpers](frontend/src/explore.ts). The legend spans the current period’s ward means. Green indicates cooler surfaces or higher greenness. The opposite extreme uses stripes. Read the numeric labels when comparing periods because the endpoints change. Dashed outlines and text identify partial coverage. A ward fill represents the whole ward average and cannot identify a particular street or planting site.
+Use the shared [measurement helpers](frontend/src/wardMetrics.ts). The legend spans the current period’s ward means. Green indicates cooler surfaces or higher greenness. The opposite extreme uses stripes. Read the numeric labels when comparing periods because the endpoints change. Dashed outlines and text identify partial coverage. A ward fill represents the whole ward average and cannot identify a particular street or planting site.
 
 Show current observation dates separately from publication time. Seasonal views use the published composite window. NDVI is a vegetation index. Avoid interpreting it as a percentage or inferring why a particular ward is hot from a single observation.
 

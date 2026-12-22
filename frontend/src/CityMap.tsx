@@ -11,7 +11,7 @@ import {
   temp,
   vegetation,
   partial,
-} from "./explore";
+} from "./wardMetrics";
 import type { FeatureCollection } from "geojson";
 
 type Props = {
