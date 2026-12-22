@@ -351,7 +351,8 @@ function createScene(
         else path.bindTooltip(tip, { sticky: true, direction: "top" });
       }
     }
-    outlined.forEach((path) => path.bringToFront());
+    if (!before || changed || before.active)
+      outlined.forEach((path) => path.bringToFront());
     const focus = active && paths.get(active.id);
     focus?.bringToFront();
     if (moved) {
@@ -362,7 +363,6 @@ function createScene(
         duration: 0.55,
       };
       pins.clearLayers();
-      m.stop();
       m.flyToBounds(focus?.getBounds() ?? all, options);
     } else {
       refresh();

@@ -1,5 +1,5 @@
 import { Count, Timeline } from "./Motion";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -242,7 +242,19 @@ function Details({
         if (!ctrl.signal.aborted) setDrives(null);
       });
     return () => ctrl.abort();
-  }, [ward, data]);
+  }, [ward.id, data.base]);
+  const options = useMemo(
+    () =>
+      data.wards
+        .filter((w) => w !== ward)
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((w) => (
+          <option value={w.id} key={w.id}>
+            {w.name} · {w.corporation}
+          </option>
+        )),
+    [data.wards, ward],
+  );
   const second = data.wards.find((w) => w.id === compare);
   const metric = heat ? ward.temperature : ward.ndvi;
   return (
@@ -256,14 +268,7 @@ function Details({
         <GitCompareArrows size={18} /> Compare
         <select value={compare} onChange={(e) => setCompare(e.target.value)}>
           <option value="">City average</option>
-          {data.wards
-            .filter((w) => w !== ward)
-            .sort((a, b) => a.name.localeCompare(b.name))
-            .map((w) => (
-              <option value={w.id} key={w.id}>
-                {w.name} · {w.corporation}
-              </option>
-            ))}
+          {options}
         </select>
       </label>
       <table>
