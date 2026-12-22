@@ -1,5 +1,7 @@
 # Set up Google sign-in
 
+For an existing client, [add the assigned HTTPS origin after deploying](DEPLOY.md#4-authorize-the-exact-live-address). Google requires this change in the client console.
+
 Public data does not require a Google account. Only drive organizers and reviewers sign in. This uses Google Identity Services in the browser, independently of the Earth Engine service account.
 
 ## Create the web client

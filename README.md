@@ -52,7 +52,7 @@ The frontend lives in frontend/src. Vite forwards /api to FastAPI on port 8000. 
 
 If port 8000 is busy, set UVICORN_PORT in the terminal before starting both servers, for example `UVICORN_PORT=8010 npm run dev` on macOS/Linux or `$env:UVICORN_PORT=8010; npm run dev` in PowerShell. If the map service is unreachable, check the api messages in the terminal and verify CITY_CONFIG points to a readable file. After pulling dependency changes, repeat step 4.
 
-## Weekly Landsat refresh
+## Daily Landsat refresh
 
 Follow the [Earth Engine and GitHub setup guide](LANDSAT.md) before enabling publication.
 The pipeline is optional for local app development. Run its offline checks from the repository root.
@@ -91,6 +91,8 @@ Use period=current or a listed year for measurements and limit and offset for pa
 
 ### Automatic map updates and deployment
 
+Follow the [one-service Docker deployment guide](DEPLOY.md) for Render, persistent Neon Postgres, daily releases and Google sign-in. The steps below describe a separate manual setup.
+
 **Insights → Since last update** compares the last two successful publications. Each shows when it was checked (UTC) and the newest Landsat image used. Search by ward or filter for wards that entered or left the hottest 10%, including ties. Changes are latest minus previous in ground surface temperature (°C) and green cover (unitless NDVI). Partial data means either metric in either release had less than 90% coverage. These rolling snapshots can mix observation dates and do not measure a planting effect.
 
 Use **Previous release CSV** to download all previous ward measurements without signing in. The first publication has no comparison. Identical imagery shows a message and keeps the download available. See [retention and workflow permissions](LANDSAT.md#two-release-retention).
@@ -109,3 +111,11 @@ To test against the public branch, set TEST_MAP_REPOSITORY to the repository URL
 A successful coverage-only audit does not publish measurements. Inspect a downloaded artifact without extracting it using `uv run python -m pipeline.report coverage-audit.zip`. Future workflow runs also write dates, recent and total coverage, older and missing shares, and minimum ward coverage to the run summary. Follow [the release procedure](LANDSAT.md) to review thresholds and publish a map-data branch. Without data/latest.json the API exposes real ward boundaries, empty layer metadata and explicit unavailability for satellite-dependent requests. Never rename an audit into a published release.
 
 For integration tests run `uv run --locked --group pipeline python -m pytest backend pipeline`. The drive tests use temporary SQLite by default. Set TEST_DATABASE_URL only to a disposable PostgreSQL database for service tests. Tests write isolated test records there. The built-in write and export limit is per client IP per process. Configure trusted forwarding and shared rate limits at the edge when deploying multiple workers.
+
+## Ward screening and drive follow-up
+
+- **Explore → Low vegetation** shows the lowest tenth of ward-average NDVI for the selected period, rounding up and including ties. This is a relative screening rule. It cannot establish whether a ward meets an ecological standard. Open a ward for the independently dated [land-cover baseline](LANDSAT.md#ward-land-cover).
+- **Where to plant** shows ward priorities and, when verified site boundaries exist, separate site priorities. Both weigh heat and low vegetation equally. Check the land and get permission first.
+- In **Drives**, select any applicable participant groups during registration and confirm them when recording planting. Unreported groups stay unspecified. No names or attendance counts are collected.
+- **My drives** puts upcoming or overdue checks first. Approved plans have a status check on the planned date. After planting, full checks recur every 90 days from the actual planting date. A full report covers the latest elapsed milestone. Early and partial reports remain in the history. Import **Calendar reminders** once to add the recurring events. Calendar alert support depends on the calendar app. The service never submits a survival report automatically.
+- Drive reports use ΔT = before − after in °C. Positive values mean cooling. Relative cooling is site ΔT minus surroundings ΔT. The API fields are `delta_t_c` for both locations and `relative_cooling_c`. Legacy `change_c` and `difference_in_changes_c` retain the opposite sign for existing clients. Ward trends still use after minus before.

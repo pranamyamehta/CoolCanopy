@@ -282,3 +282,51 @@ def test_imagery_uses_selected_scenes_not_indices_or_catalog(tmp_path, grid_crs)
     assert original == fingerprint(["unused", "b", "a"], 3, 2)
     assert original != fingerprint(["a", "b"], 1, 1)
     assert original != fingerprint(["a", "b"], 2, 2)
+
+
+class WorldCover(ApiTestCase):
+    def test_tile_contract_and_shares(self):
+        import json
+
+        import numpy as np
+
+        from backend.landcover import shares, validate
+
+        from .cover import baseline
+
+        city = json.loads((build.ROOT / "config/cities.json").read_bytes())[0]
+        settings = build.load_settings(
+            build.ROOT / "config" / (city["id"] + ".pipeline.json"), False
+        )
+        tile = np.zeros((4, 4), dtype=[("Map", "f4")])
+        tile["Map"] = [
+            [50, 50, 80, 80],
+            [10, 20, 30, 40],
+            [90, 95, 100, 60],
+            [70, -9999, 0, 50],
+        ]
+        labels = np.ones((4, 4), dtype=int)
+        labels[3, 3] = 0
+        with patch.object(ls.ee.data, "computePixels", return_value=tile) as request:
+            data = baseline(settings, [{"id": "test"}], [(0, 0, labels, None)])
+        payload = request.call_args.args[0]
+        self.assertIn("ESA/WorldCover/v200", payload["expression"].serialize())
+        self.assertEqual(payload["grid"]["affineTransform"]["scaleX"], 10)
+        row = data["counts"]["test"]
+        self.assertEqual(
+            row, {"built_up": 2, "water": 2, "vegetation": 7, "other": 2, "missing": 2}
+        )
+        self.assertAlmostEqual(shares(row)["vegetation"], 7 / 13)
+        self.assertAlmostEqual(shares(row)["coverage"], 13 / 15)
+        row["missing"] = 20
+        with self.assertRaises(ValueError):
+            validate(data, settings.model_dump(mode="json"), ["test"])
+
+
+def test_unrecognised_land_class_fails():
+    import numpy as np
+
+    from .cover import aggregate
+
+    with pytest.raises(ValueError, match="Unknown WorldCover"):
+        aggregate([(np.array([1]), np.array([11]))], [{"id": "a"}])

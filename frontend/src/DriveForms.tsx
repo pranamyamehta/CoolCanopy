@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, Check, ShieldCheck } from "lucide-react";
 import { Button } from "./components/ui/button";
 import type { Ward } from "./WardCoverage";
 import { shortDate } from "./wardMetrics";
-import { statuses, type Drive } from "./driveApi";
+import { groups, statuses, type Drive } from "./driveApi";
 
 export type Save = (
   path: string,
@@ -42,6 +42,38 @@ export function WardSelect({
   );
 }
 
+function Participants({
+  participants,
+  setGroups,
+  label,
+}: {
+  participants: string[];
+  setGroups: (groups: string[]) => void;
+  label: string;
+}) {
+  return (
+    <fieldset className="participants">
+      <legend>{label} Select all that apply.</legend>
+      {groups.map((g) => (
+        <label key={g}>
+          <input
+            type="checkbox"
+            checked={participants.includes(g)}
+            onChange={(e) =>
+              setGroups(
+                e.target.checked
+                  ? [...participants, g]
+                  : participants.filter((v) => v !== g),
+              )
+            }
+          />
+          {g}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 export function Register({
   wards,
   area,
@@ -60,6 +92,7 @@ export function Register({
   const [title, setTitle] = useState("");
   const [ward, setWard] = useState(area);
   const [date, setDate] = useState("");
+  const [participants, setGroups] = useState<string[]>([]);
   const [target, setTarget] = useState("");
   const [boundary, setBoundary] = useState<{ name: string; polygon: object }>();
   const [fileError, setFileError] = useState("");
@@ -101,6 +134,7 @@ export function Register({
         area_id: ward,
         planned_on: date,
         target: Number(target),
+        participants,
         footprint: boundary?.polygon,
       },
       "Submitted for approval. Only you and admins can see it for now.",
@@ -193,6 +227,11 @@ export function Register({
                 onChange={(e) => setTarget(e.target.value)}
               />
             </label>
+            <Participants
+              participants={participants}
+              setGroups={setGroups}
+              label="Who’s taking part?"
+            />
             <p>
               Check the land on the ground and get permission before planting.
             </p>
@@ -205,10 +244,11 @@ export function Register({
               {wards.find((w) => w.id === ward)?.name} · {shortDate(date)} ·{" "}
               {target} trees planned
             </p>
+            <p>Participants · {participants.join(", ") || "Not reported"}</p>
             {boundary && <p>Private boundary · {boundary.name}</p>}
             <div className="notice">
-              After approval, the drive name, ward, dates and progress will be
-              public. Leave personal details out of the name.
+              After approval, the drive name, ward, participant types, dates and
+              progress will be public. Leave personal details out of the name.
             </div>
           </>
         )}
@@ -248,6 +288,9 @@ export function Update({
   today: string;
   admin: boolean;
 }) {
+  const [participants, setGroups] = useState<string[]>(
+    drive.participants ?? [],
+  );
   const [editing, edit] = useState(false);
   const [status, choose] = useState("");
   const [inspected, count] = useState("");
@@ -265,7 +308,7 @@ export function Update({
       : "Update status";
   if (!admin && drive.status === "cancelled") return null;
   if (!admin && planted && minDate && minDate > today)
-    return <p>Next check from {shortDate(minDate)}</p>;
+    return <p>Another report can be added from {shortDate(minDate)}</p>;
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fields = new FormData(e.currentTarget);
@@ -296,6 +339,7 @@ export function Update({
           status,
           ...(status === "planted"
             ? {
+                participants,
                 planted_on: fields.get("date"),
                 planted: Number(fields.get("count")),
               }
@@ -373,6 +417,11 @@ export function Update({
             </label>
             {status === "planted" && (
               <>
+                <Participants
+                  participants={participants}
+                  setGroups={setGroups}
+                  label="Who took part?"
+                />
                 <label>
                   Planting date
                   <input required name="date" type="date" max={today} />

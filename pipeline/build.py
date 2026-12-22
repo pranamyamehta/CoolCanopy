@@ -180,17 +180,18 @@ def geometry(settings):
     return city, polygons, areas
 
 
-def grid(city, polygons):
+def grid(city, polygons, resolution=ls.RES):
+    size = STEP // resolution
     left, bottom, right, top = city.bounds
     for x in range(math.floor(left / STEP) * STEP, math.ceil(right), STEP):
         for y in range(math.ceil(top / STEP) * STEP, math.floor(bottom), -STEP):
             bounds = box(x, y - STEP, x + STEP, y)
             if not city.intersects(bounds):
                 continue
-            transform = from_origin(x, y, ls.RES, ls.RES)
+            transform = from_origin(x, y, resolution, resolution)
             labels = rasterize(
                 [(g, i) for i, g in enumerate(polygons, 1) if g.intersects(bounds)],
-                out_shape=(ls.SIZE, ls.SIZE),
+                out_shape=(size, size),
                 transform=transform,
                 dtype="int32",
             )
@@ -462,6 +463,42 @@ def build(city, base, audit, cutoff):
     boundary, wards, areas = geometry(settings)
     windows = list(ls.windows(cutoff, settings.season_start, settings.season_end))
     ls.initialize()
+    cover_meta = {}
+    if not audit:
+        from backend.landcover import SOURCE
+        from backend.landcover import validate as validate_cover
+
+        from .cover import baseline
+
+        # WorldCover is a fixed historical baseline. Reuse it across daily checks.
+        marker = base.parents[2] / "latest.json"
+        previous = None
+        if marker.exists():
+            old_id = json.loads(marker.read_bytes())["release"]
+            if not re.fullmatch("[a-f0-9]{32}", old_id):
+                raise ValueError("Invalid release ID")
+            previous = base.parents[1] / old_id / key / "land-cover.json"
+        if previous and previous.is_file():
+            raw = previous.read_bytes()
+            prior_meta = json.loads((previous.parent / "metadata.json").read_bytes())
+            if hashlib.sha256(raw).hexdigest() != prior_meta["land_cover"]["sha256"]:
+                raise ValueError("WorldCover checksum mismatch")
+            cover = json.loads(raw)
+            validate_cover(
+                cover, settings.model_dump(mode="json"), [a["id"] for a in areas]
+            )
+        else:
+            cover = baseline(
+                settings, areas, grid(boundary, wards, SOURCE["resolution_m"])
+            )
+        write(base / "land-cover.json", cover)
+        cover_meta["land_cover"] = {
+            **SOURCE,
+            "retrieved": cover["retrieved"],
+            "sha256": hashlib.sha256(
+                (base / "land-cover.json").read_bytes()
+            ).hexdigest(),
+        }
     for window in windows:
         name = window[0]
         print(key, name, flush=True)
@@ -479,6 +516,7 @@ def build(city, base, audit, cutoff):
     write(
         base / "metadata.json",
         {
+            **cover_meta,
             "city": city,
             "cutoff": str(cutoff),
             "config": settings.model_dump(mode="json"),

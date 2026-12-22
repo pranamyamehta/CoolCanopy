@@ -188,11 +188,14 @@ def compare_seasons(snapshot, drive):
             "before_c": a / count,
             "after_c": b / count,
             "change_c": (b - a) / count,
+            "delta_t_c": (a - b) / count,
             "matched_pixels": int(count),
             "coverage": count / total,
         }
     return {
         **result,
+        "relative_cooling_c": result["site"]["delta_t_c"]
+        - result["surroundings"]["delta_t_c"],
         "difference_in_changes_c": result["site"]["change_c"]
         - result["surroundings"]["change_c"],
         "windows": [[i["start"], i["end"]] for _, i in pair],

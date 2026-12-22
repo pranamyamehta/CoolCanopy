@@ -112,3 +112,40 @@ it("does not mix releases or announce a winner for missing or equal readings", a
     "unavailable",
   );
 });
+
+it("separates historical land cover from the period's NDVI", async () => {
+  response();
+  const w = {
+    ...wards[0],
+    low_vegetation: true,
+    land_cover: {
+      built_up: 0.25,
+      vegetation: 0.65,
+      water: 0.06,
+      other: 0.04,
+      coverage: 1,
+    },
+  };
+  const source = {
+    year: 2021,
+    name: "ESA WorldCover",
+    licence: "CC BY 4.0",
+    url: "https://doi.org/10.5281/zenodo.7254221",
+    retrieved: "2026-01-01",
+  };
+  render(
+    <WardCards
+      data={{
+        ...data,
+        land_cover_source: source,
+        wards: [w, ...wards.slice(1)],
+      }}
+      ward={w}
+      heat
+    />,
+  );
+  await screen.findByText(/Low vegetation/);
+  fireEvent.click(screen.getByText(/Land cover · 2021/));
+  expect(screen.getByText("65.0%")).toBeTruthy();
+  expect(screen.getByText(/CC BY 4.0/)).toBeTruthy();
+});

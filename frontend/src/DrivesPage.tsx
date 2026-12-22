@@ -281,6 +281,9 @@ function DriveView({
     }
   };
   const names = new Map(wards.map((w) => [w.id, w.name]));
+  const due = list.items?.filter(
+    (d) => d.follow_up && d.follow_up.due <= today,
+  ).length;
   const visible = list.items
     ?.filter(
       (d) =>
@@ -291,7 +294,12 @@ function DriveView({
           (!from || d.planned_on >= from) &&
           (!to || d.planned_on <= to)),
     )
-    .sort((a, b) => b.planned_on.localeCompare(a.planned_on));
+    .sort(
+      (a, b) =>
+        (tab === "mine"
+          ? (a.follow_up?.due ?? "~").localeCompare(b.follow_up?.due ?? "~")
+          : 0) || b.planned_on.localeCompare(a.planned_on),
+    );
   if (list.error?.status === 401)
     return (
       <Button
@@ -371,6 +379,11 @@ function DriveView({
               private.
             </p>
           ) : null}
+          {tab === "mine" && !!due && (
+            <p className="notice" role="status">
+              Checks due · {due}
+            </p>
+          )}
           <div className="drive-sub">
             <h2>
               {tab === "admin"
@@ -432,6 +445,37 @@ function DriveView({
                     <CalendarDays />
                     {shortDate(d.planned_on)} · {d.target} trees planned
                   </p>
+                  <p>
+                    Participants ·{" "}
+                    {d.participants?.join(", ") || "Not reported"}
+                  </p>
+                  {d.follow_up && (
+                    <div className="follow-up">
+                      <strong>
+                        {d.follow_up.kind} check ·{" "}
+                        {d.follow_up.due < today
+                          ? "Overdue"
+                          : d.follow_up.due === today
+                            ? "Due today"
+                            : "Due"}{" "}
+                        · {shortDate(d.follow_up.due)}
+                      </strong>
+                      {d.follow_up.interval_days && (
+                        <>
+                          <p>
+                            Full survival check every{" "}
+                            {d.follow_up.interval_days} days.
+                          </p>
+                          <a
+                            href={base + "/drives/" + d.id + "/checks.ics"}
+                            download
+                          >
+                            Calendar reminders · {d.id.slice(0, 8)}
+                          </a>
+                        </>
+                      )}
+                    </div>
+                  )}
                   <Report drive={d} base={base} />
                   {tab !== "public" && (
                     <Update

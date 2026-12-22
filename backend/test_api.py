@@ -39,3 +39,32 @@ def test_incomplete_releases_private(client, tmp_path):
     (folder / "metadata.json").touch()
     assert client.get(base + "partial/metadata.json").status_code == 404
     assert client.get(base + "partial/.env").status_code == 404
+
+
+def test_one_service(tmp_path):
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("UI")
+    (dist / "asset.js").write_text("asset")
+    (tmp_path / ".env").write_text("private")
+    with TestClient(
+        create_app(ROOT / "config/cities.json", tmp_path, "sqlite://", frontend=dist)
+    ) as client:
+        assert client.get("/?view=insights").text == "UI"
+        assert client.get("/asset.js").text == "asset"
+        assert client.get("/api/v1/cities").json()
+        assert client.get("/healthz").json() == {"status": "ok", "map_loaded": False}
+        for path in ("/.env", "/%2e%2e/.env", "/api/v1/missing", "/backend/main.py"):
+            assert client.get(path).status_code == 404
+
+
+def test_production_requires_postgres(monkeypatch):
+    from .main import production_frontend
+
+    monkeypatch.setenv("COOLCANOPY_PRODUCTION", "1")
+    for url in ("", "sqlite:///local.db"):
+        monkeypatch.setenv("DATABASE_URL", url)
+        with pytest.raises(RuntimeError, match="PostgreSQL"):
+            production_frontend()
+    monkeypatch.setenv("DATABASE_URL", "postgresql://db/canopy")
+    assert production_frontend() == ROOT / "frontend/dist"

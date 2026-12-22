@@ -1,6 +1,6 @@
 # Landsat refresh setup
 
-The workflow runs Mondays at 03:17 UTC and on demand on the default branch. No satellite measurements or municipal polygons ship with the scaffold. The [Bengaluru boundaries and provenance](config/boundaries/README.md) are included. The March 1–May 31 comparison season is configured. Manual runs default to a coverage audit. Publication requires measured coverage limits.
+The workflow runs daily at 03:17 UTC and on demand on the default branch. No satellite measurements or municipal polygons ship with the scaffold. The [Bengaluru boundaries and provenance](config/boundaries/README.md) are included. The March 1–May 31 comparison season is configured. Manual runs default to a coverage audit. Publication requires measured coverage limits.
 
 ## 1. Give GitHub Actions Earth Engine access
 
@@ -38,7 +38,7 @@ To inspect an earlier audit on your computer without extracting it, run `python 
 2. Repeat for representative clear and cloudy periods. Review each period's areas.json for the city and every ward, separately for both metrics. Coverage counts valid 30 m pixel centres over all pixel centres in each polygon, including water in the denominator. Document the observed distribution and chosen limits. Set **min_recent** for current pixels aged 0–90 days, **min_total** for all valid current pixels and **min_season** for each complete annual composite. All must be fractions greater than zero and at most one. Commit these settings. Missing seasonal measurements must not be filled from another season.
 3. Run again with audit unchecked and cutoff blank. The first successful run creates **map-data**. Each successful push updates the branch in one operation. Check latest.json, the referenced release, area coverage, source dates and checksums. A failed validation leaves the previous release selected. A separate failure.json flags stale data when the branch is writable. No successful snapshot means no data. A later successful snapshot clears the flag. See the two-release retention policy below.
 4. FastAPI automatically checks map-data on startup and every 15 minutes. See [automatic map updates](README.md#automatic-map-updates-and-deployment) for host requirements and release verification.
-5. Start the app per README. Query `/api/v1/cities/{city_id}/layers` for the release ID, cutoff, publication timestamp, stale flag and periods. Download listed files under `/api/v1/cities/{city_id}/releases/{release}/`. A changed release may require refreshing the ID. Staleness also applies after eight days without a successful publication.
+5. Start the app per README. Query `/api/v1/cities/{city_id}/layers` for the release ID, cutoff, publication timestamp, stale flag and periods. Download listed files under `/api/v1/cities/{city_id}/releases/{release}/`. A changed release may require refreshing the ID. Staleness also applies after two days without a successful publication.
 
 ## Data interpretation
 
@@ -59,3 +59,11 @@ Audit runs never rotate. A failed refresh can add a stale marker, leaving both p
 The comparison uses the latest clear temperature and NDVI layers. Each fingerprint hashes the Landsat scene actually selected for every pixel of each layer, including gaps. Renumbered scenes, unused catalogue entries and changing age flags do not imply new imagery. The newest date is the maximum observed date across the two layers. Changes can occur even when that date stays the same.
 
 After deployment, check **Insights → Since last update** after a successful non-audit run. Check the two dates against the manifest and download the previous CSV. A repeat with identical imagery should show **No new imagery since the last update**. For an offline test against a local clone, set `TEST_MAP_REPOSITORY` to its path and run `uv run --locked --group pipeline python -m pytest backend pipeline`.
+
+## Ward land cover
+
+The fixed historical baseline is [ESA WorldCover 10 m 2021 v200](https://doi.org/10.5281/zenodo.7254221), Zanaga et al. (2022), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [Earth Engine catalogue](https://developers.google.com/earth-engine/datasets/catalog/ESA_WorldCover_v200) documents the Sentinel-1 and Sentinel-2 inputs and Map band. This is a derived ward summary on the configured ward boundaries. It does not describe changes since 2021.
+
+On the first non-audit publication, the workflow samples categorical pixels on a 10 m grid in the configured local projected CRS. It uses nearest-neighbour sampling and assigns pixel centres to wards. Built-up is class 50. Vegetation includes trees, shrubs, grass, crops, herbaceous wetland, mangroves and moss/lichen (10, 20, 30, 40, 90, 95, 100). Water means permanent water (80). Bare/sparse and snow/ice (60, 70) remain other. Masked and unclassified cells count against coverage and stay out of the percentage denominator.
+
+The release stores counts in land-cover.json, with retrieval time, source, grouping, licence, grid and ward boundary checksum. Publication validates each ward against the configured total coverage minimum. Unknown classes, bad checksums, missing wards and poor coverage stop publication. Subsequent runs reuse the checked baseline. Existing releases without it remain readable. Check **Explore → select a ward → Land cover** after the first publication. CSV and GeoJSON use fractions from 0 to 1, with separately dated land-cover attribution.

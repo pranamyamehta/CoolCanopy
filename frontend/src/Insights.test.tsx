@@ -50,7 +50,8 @@ it("shows only approved drives and separates missing observations from failed re
   vi.stubGlobal("fetch", fetcher);
   render(<Insights base="/test" city="City" onDrives={vi.fn()} />);
   await screen.findByText("The site was 1.0°C warmer");
-  expect(screen.getByText(/−2.0°C/)).toBeTruthy();
+  expect(screen.getByText(/ΔT \+2.0°C/)).toBeTruthy();
+  expect(screen.getByText("−3.0°C")).toBeTruthy();
   expect(screen.getByText(/Before · 1 Mar 2022/)).toBeTruthy();
   expect(screen.getByText("Too early to measure")).toBeTruthy();
   expect(screen.getByText("Comparison unavailable")).toBeTruthy();

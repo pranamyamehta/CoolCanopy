@@ -122,17 +122,17 @@ def query(bounds, first, stop, current, timezone):
 
 
 @retry_request
-def pixels(image, crs, x, y):
+def pixels(image, crs, x, y, resolution=RES, size=SIZE):
     request = {
         "expression": image.unmask(-9999, False).toFloat(),
         "fileFormat": "NUMPY_NDARRAY",
         "grid": {
             "crsCode": crs,
-            "dimensions": {"width": SIZE, "height": SIZE},
+            "dimensions": {"width": size, "height": size},
             "affineTransform": {
-                "scaleX": RES,
+                "scaleX": resolution,
                 "translateX": x,
-                "scaleY": -RES,
+                "scaleY": -resolution,
                 "translateY": y,
                 "shearX": 0,
                 "shearY": 0,
@@ -148,6 +148,6 @@ def pixels(image, crs, x, y):
                 "and select the local WGS84 UTM zone."
             ) from None
         raise
-    if result.shape != (SIZE, SIZE):
+    if result.shape != (size, size):
         raise ValueError("Incomplete tile")
     return result

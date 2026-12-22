@@ -121,10 +121,12 @@ function WardRows({
   rows,
   pick,
   ranked = false,
+  green = false,
 }: {
   rows: (Ward & { rank?: number; score?: number })[];
   pick: (w: Ward) => void;
   ranked?: boolean;
+  green?: boolean;
 }) {
   return (
     <div className="ward-rows">
@@ -151,11 +153,81 @@ function WardRows({
             )}
             {partial(w) && <small>partial data</small>}
           </span>
-          <b>{reading(w, true)}</b>
+          <b>
+            {green ? "NDVI " : ""}
+            {reading(w, !green)}
+          </b>
           <ChevronRight size={16} />
         </button>
       ))}
     </div>
+  );
+}
+
+type Site = {
+  id: string;
+  name: string;
+  temperature: number;
+  ndvi: number;
+  rank: number;
+};
+function Sites({ data }: { data: Publication }) {
+  const [sites, set] = useState<Site[] | null>();
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    async function load() {
+      const all: Site[] = [];
+      do {
+        const r = await fetch(
+          data.base + "/sites?limit=500&offset=" + all.length,
+          { signal: ctrl.signal },
+        );
+        if (!r.ok) throw Error();
+        const page = await r.json();
+        if (page.release !== data.release) throw Error();
+        all.push(...page.rankings);
+        if (all.length >= page.total) break;
+        if (!page.rankings.length) throw Error();
+      } while (true);
+      if (!ctrl.signal.aborted) set(all);
+    }
+    load().catch(() => {
+      if (!ctrl.signal.aborted) set(null);
+    });
+    return () => ctrl.abort();
+  }, [data, attempt]);
+  return (
+    <details>
+      <summary>Planting sites</summary>
+      <p>
+        Hotter ground and less vegetation each count for half the site rank.
+        Check the land on the ground and get permission.
+      </p>
+      {sites === undefined ? (
+        <p role="status">Loading sites…</p>
+      ) : sites === null ? (
+        <button
+          onClick={() => {
+            set(undefined);
+            retry(attempt + 1);
+          }}
+        >
+          Sites unavailable · Retry
+        </button>
+      ) : sites.length ? (
+        <ol>
+          {sites.map((site) => (
+            <li key={site.id}>
+              {site.rank}. {site.name} · {site.temperature.toFixed(1)}°C · NDVI{" "}
+              {site.ndvi.toFixed(2)}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p>Too few sites with comparable data to rank.</p>
+      )}
+    </details>
   );
 }
 
@@ -209,14 +281,18 @@ function Priorities({
       <div className="notice">
         Check the land on the ground and get permission.
       </div>
-      <details>
-        <summary>Why wards instead of exact sites?</summary>
-        <p>
-          We need verified, openly licensed outlines of land available for
-          planting. Check ownership, utilities, soil and space for roots on
-          site.
-        </p>
-      </details>
+      {data.sites_configured ? (
+        <Sites data={data} />
+      ) : (
+        <details>
+          <summary>Why wards instead of exact sites?</summary>
+          <p>
+            We need verified, openly licensed outlines of land available for
+            planting. Check ownership, utilities, soil and space for roots on
+            site.
+          </p>
+        </details>
+      )}
       {fail ? (
         <button
           onClick={() => {
@@ -300,6 +376,9 @@ export function Explore({
   const hottest = data.hotspotIds
     .map((id) => byId.get(id))
     .filter((w): w is Ward => w !== undefined);
+  const low = data.wards
+    .filter((w) => w.low_vegetation)
+    .sort((a, b) => vegetation(a)! - vegetation(b)!);
   const city = data.municipality;
   const top = hottest[0];
   const index = top && vegetation(top);
@@ -468,6 +547,18 @@ export function Explore({
                 <WardRows rows={hottest} pick={pick} />
               </div>
               {!expanded && top && <WardRows rows={[top]} pick={pick} />}
+              {low.length > 0 && (
+                <details className="my-3 text-sm">
+                  <summary className="cursor-pointer py-2 font-bold">
+                    Low vegetation · {low.length} wards
+                  </summary>
+                  <p>
+                    Lowest 10% by NDVI, including ties. This compares wards, not
+                    planting suitability.
+                  </p>
+                  <WardRows rows={low} pick={pick} green />
+                </details>
+              )}
               <section className="why">
                 <h2>
                   <Leaf />

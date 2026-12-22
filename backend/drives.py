@@ -1,9 +1,9 @@
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from shapely.geometry import Polygon, shape
 from sqlalchemy import (
@@ -89,7 +89,12 @@ class Footprint(Strict):
         return self
 
 
+Group = Literal["Students", "Residents", "Organisations", "Campuses"]
+CHECK_DAYS = 90
+
+
 class Registration(Strict):
+    participants: list[Group] = Field(default_factory=list, max_length=4)
     request_id: UUID
     title: str = Field(min_length=1, max_length=120)
     area_id: str
@@ -103,6 +108,7 @@ class Revision(Strict):
 
 
 class Progress(Revision):
+    participants: list[Group] | None = Field(default=None, max_length=4)
     status: Literal["planned", "in_progress", "planted", "cancelled"]
     planted_on: date | None = None
     planted: int | None = Field(default=None, gt=0, le=10000000)
@@ -121,6 +127,29 @@ def now():
     return datetime.now(UTC).isoformat()
 
 
+def follow_up(details):
+    if details["status"] == "cancelled":
+        return None
+    if details["status"] != "planted":
+        return {"kind": "Status", "due": details["planned_on"]}
+    planted = date.fromisoformat(details["planted_on"])
+    last = next(
+        (
+            date.fromisoformat(r["checked_on"])
+            for r in reversed(details["surveys"])
+            if r["survival_percent"] is not None
+        ),
+        planted,
+    )
+    # Each full check covers the latest elapsed milestone, never future ones.
+    days = ((last - planted).days // CHECK_DAYS + 1) * CHECK_DAYS
+    return {
+        "kind": "Survival",
+        "due": (planted + timedelta(days=days)).isoformat(),
+        "interval_days": CHECK_DAYS,
+    }
+
+
 def present(row, private=False):
     result = {
         **row.details,
@@ -128,6 +157,8 @@ def present(row, private=False):
         "revision": row.revision,
         "approved": row.approved,
     }
+    result.setdefault("participants", [])
+    result["follow_up"] = follow_up(row.details) if row.approved else None
     if not private:
         result.pop("footprint", None)
     return result
@@ -189,6 +220,7 @@ def register(s: S, user: Current, body: Registration, db=DB):
     key = uuid4().hex
     details = {
         **body.model_dump(mode="json", exclude={"request_id"}),
+        "participants": list(dict.fromkeys(body.participants)),
         "status": "planned",
         "surveys": [],
         "created_at": now(),
@@ -305,7 +337,12 @@ def progress(s: S, user: Current, key: str, body: Progress, db=DB):
         raise HTTPException(
             422, "Only planted drives have an actual planting date and count"
         )
-    details = {**row.details, **body.model_dump(mode="json", exclude={"revision"})}
+    details = {
+        **row.details,
+        **body.model_dump(mode="json", exclude={"revision", "participants"}),
+    }
+    if body.participants is not None:
+        details["participants"] = list(dict.fromkeys(body.participants))
     return revise(db, row, body, user, "progress", details)
 
 
@@ -339,3 +376,36 @@ def survival(s: S, user: Current, key: str, body: Survey, db=DB):
 @router.get("/drives/{key}/temperature")
 def temperature(s: S, key: str, db=DB):
     return change(s, lookup(db, s, key).details)
+
+
+@router.get("/drives/{key}/checks.ics")
+def calendar(s: S, key: str, db=DB):
+    row = lookup(db, s, key)
+    check = follow_up(row.details)
+    if not check or check["kind"] != "Survival":
+        raise HTTPException(404, "No survival schedule yet")
+    # Only server-generated values are interpolated in iCalendar properties.
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//CoolCanopy//Survival//EN",
+        "BEGIN:VEVENT",
+        f"UID:{row.id}@coolcanopy",
+        "DTSTAMP:" + datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"),
+        "DTSTART;VALUE=DATE:" + check["due"].replace("-", ""),
+        f"RRULE:FREQ=DAILY;INTERVAL={CHECK_DAYS}",
+        f"SUMMARY:Tree survival check - {row.id[:8]}",
+        "BEGIN:VALARM",
+        "ACTION:DISPLAY",
+        "DESCRIPTION:Check the original trees and record survival",
+        "TRIGGER:-P1D",
+        "END:VALARM",
+        "END:VEVENT",
+        "END:VCALENDAR",
+        "",
+    ]
+    return Response(
+        "\r\n".join(lines),
+        media_type="text/calendar",
+        headers={"Content-Disposition": "attachment; filename=checks.ics"},
+    )

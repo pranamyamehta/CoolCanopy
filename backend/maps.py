@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from shapely.geometry import shape
 
+from .landcover import shares
 from .raster import observation, render
 
 PERIOD = Annotated[str, Query(pattern=r"^(current|[0-9]{4})$")]
@@ -34,6 +35,25 @@ def boundaries(folder, city):
     if hashlib.sha256(raw).hexdigest() != source["sha256"]:
         raise HTTPException(503, "Ward boundary checksum mismatch")
     return settings, {f["properties"]["id"]: f for f in json.loads(raw)["features"]}
+
+
+def low_vegetation(rows):
+    values = sorted(
+        r["ndvi"]["mean"]
+        for key, r in rows.items()
+        if key is not None and r.get("ndvi") and r["ndvi"]["mean"] is not None
+    )
+    if not values:
+        return set()
+    cutoff = values[(len(values) - 1) // 10]
+    return {
+        key
+        for key, r in rows.items()
+        if key is not None
+        and r.get("ndvi")
+        and r["ndvi"]["mean"] is not None
+        and r["ndvi"]["mean"] <= cutoff
+    }
 
 
 class Snapshot:
@@ -65,7 +85,7 @@ class Snapshot:
             or (data / ".sync-failed").exists()
             or (data / "failure.json").exists()
             or datetime.now(UTC) - datetime.fromisoformat(pointer["last_updated"])
-            > timedelta(days=8),
+            > timedelta(days=2),
         }
 
     def previous(self):
@@ -93,7 +113,16 @@ class Snapshot:
     def rows(self, period):
         if not self.folder and period == "current":
             return {}
-        return {a["id"]: a for a in read(self.require(period) / "areas.json")}
+        rows = {a["id"]: a for a in read(self.require(period) / "areas.json")}
+        low = low_vegetation(rows)
+        for key, row in rows.items():
+            if key is not None:
+                row["low_vegetation"] = key in low
+        if self.meta.get("land_cover"):
+            counts = read(self.folder / "land-cover.json")["counts"]
+            for key, counts_row in counts.items():
+                rows[key]["land_cover"] = shares(counts_row)
+        return rows
 
     def area(self, identifier, rows):
         if identifier not in self.wards:
@@ -124,6 +153,8 @@ def layers(s: S):
         return s.publication
     return {
         **s.publication,
+        "land_cover_source": s.meta.get("land_cover"),
+        "sites_configured": bool(s.settings.get("sites")),
         "observations": s.rows("current")[None],
         "boundary_version": s.settings["wards"]["sha256"],
         "boundary_source": s.settings["wards"]["publisher"],
@@ -180,7 +211,7 @@ def tile(
 
 @router.get("/releases/{release}/{asset:path}")
 def download(s: S, release: str, asset: str):
-    allowed = r"(?:metadata|rankings|sites)\.json|(?:current|[0-9]{4})/(?:(?:areas|tiles|metadata)\.json|-?[0-9]+_-?[0-9]+\.tif)"
+    allowed = r"(?:metadata|rankings|sites|land-cover)\.json|(?:current|[0-9]{4})/(?:(?:areas|tiles|metadata)\.json|-?[0-9]+_-?[0-9]+\.tif)"
     if (
         s.folder
         and release == s.publication["release"]
@@ -476,7 +507,10 @@ def green(s: S, period: PERIOD = "current", area_id: str | None = None):
         "area_id": area_id,
         "ndvi": row["ndvi"],
         "green_cover_percent": None,
-        "note": "NDVI indicates vegetation. No verified cover percentage is available.",
+        "low_vegetation_ids": sorted(low_vegetation(rows)),
+        "land_cover": row.get("land_cover"),
+        "land_cover_source": s.meta.get("land_cover"),
+        "note": "Low vegetation marks the lowest 10% of ward NDVI including ties. Historical land cover is a separate baseline.",
     }
 
 
@@ -580,6 +614,12 @@ def export(
         for metric in METRICS:
             for k, v in (a[metric] or {}).items():
                 flat[metric + "_" + k] = v
+        flat["low_vegetation_bottom_decile"] = a.get("low_vegetation")
+        if a.get("land_cover"):
+            flat.update(
+                {"land_cover_" + k + "_fraction": v for k, v in a["land_cover"].items()}
+            )
+            flat.update({"land_cover_" + k: v for k, v in s.meta["land_cover"].items()})
         fields.append(flat)
     if format == "geojson":
         return {

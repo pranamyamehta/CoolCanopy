@@ -402,6 +402,60 @@ export function WardCards({
               </span>
             </div>
             <Quality ward={w} history={history} />
+            {w.low_vegetation && (
+              <p className="text-sm font-bold">
+                Low vegetation · bottom 10% by NDVI
+              </p>
+            )}
+            <details className="ward-quality">
+              <summary>
+                Land cover
+                {data.land_cover_source && " · " + data.land_cover_source.year}
+              </summary>
+              {w.land_cover && data.land_cover_source ? (
+                <>
+                  <p>
+                    Historical baseline · independent of the selected period.
+                  </p>
+                  <table>
+                    <tbody>
+                      {(
+                        ["built_up", "vegetation", "water", "other"] as const
+                      ).map((k, i) => (
+                        <tr key={k}>
+                          <th scope="row">
+                            {
+                              [
+                                "Built-up",
+                                "Vegetation",
+                                "Permanent water",
+                                "Other",
+                              ][i]
+                            }
+                          </th>
+                          <td>{(100 * w.land_cover![k]).toFixed(1)}%</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <p>
+                    Mapped {(w.land_cover.coverage * 100).toFixed(1)}% of this
+                    ward{w.land_cover.coverage < 0.9 ? " · partial data" : ""}.
+                    Shares use mapped land and water. Vegetation includes crops
+                    and wetlands.
+                  </p>
+                  <p>
+                    <a className="underline" href={data.land_cover_source.url}>
+                      {data.land_cover_source.name}
+                    </a>{" "}
+                    · {data.land_cover_source.licence} · Retrieved{" "}
+                    {shortDate(data.land_cover_source.retrieved)}
+                  </p>
+                </>
+              ) : (
+                <p>No verified land-cover assessment in this release.</p>
+              )}
+            </details>
           </article>
         );
       })}

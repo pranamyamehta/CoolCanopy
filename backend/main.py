@@ -8,6 +8,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from . import auth, drives, maps, releases
@@ -29,6 +30,7 @@ def create_app(
     database_url: str | None = None,
     *,
     source: str | None = None,
+    frontend: Path | None = None,
 ):
     cities = TypeAdapter(list[City]).validate_json(path.read_bytes())
     if not cities or len({city.id for city in cities}) != len(cities):
@@ -128,12 +130,35 @@ def create_app(
 
     for router in (maps.router, auth.router, drives.router):
         api.include_router(router)
+
+    @api.get("/healthz", include_in_schema=False)
+    def health():
+        return {"status": "ok", "map_loaded": (data / "latest.json").is_file()}
+
+    # UI routes use query parameters. Only serve files inside Vite's output.
+    if frontend is not None:
+        if not (frontend / "index.html").is_file():
+            raise RuntimeError("Build the frontend before starting the service.")
+        api.mount("/", StaticFiles(directory=frontend, html=True), name="web")
     return api
+
+
+def production_frontend():
+    if os.getenv("COOLCANOPY_PRODUCTION") != "1":
+        return None
+    if not os.getenv("DATABASE_URL", "").startswith(
+        ("postgresql://", "postgres://", "postgresql+psycopg://")
+    ):
+        raise RuntimeError(
+            "Set DATABASE_URL to a persistent PostgreSQL connection URL."
+        )
+    return ROOT / "frontend" / "dist"
 
 
 app = create_app(
     ROOT / os.getenv("CITY_CONFIG", "config/cities.json"),
     Path(os.getenv("MAP_DATA_DIR") or ROOT / "data").resolve(),
+    frontend=production_frontend(),
     source=os.getenv("MAP_REPOSITORY")
     or maps.read(ROOT / "config/map-source.json")["repository"],
 )

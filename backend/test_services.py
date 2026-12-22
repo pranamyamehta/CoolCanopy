@@ -86,6 +86,7 @@ def test_lifecycle(api):
     today = date.today().isoformat()
     payload = {
         "title": "API test",
+        "participants": ["Students", "Residents"],
         "planned_on": today,
         "target": 10,
         "area_id": area["id"],
@@ -93,12 +94,18 @@ def test_lifecycle(api):
     }
     path = root + "/drives"
     login("owner")
+    assert (
+        client.post(path, json=dict(payload, participants=["unknown"])).status_code
+        == 422
+    )
     response = client.post(path, json=payload)
     assert response.status_code == 201, response.text
     key = response.json()["id"]
     url = path + "/" + key
     assert client.post(path, json=payload).status_code == 409
     assert client.get(url).status_code == 404
+    assert client.get(url + "/checks.ics").status_code == 404
+    assert response.json()["follow_up"] is None
     assert client.get(url + "/temperature").status_code == 404
     assert key not in client.get(path).text
     assert client.get(root + "/me/drives/" + key).status_code == 200
@@ -123,6 +130,14 @@ def test_lifecycle(api):
     assert client.post(url + "/survival", json=survey).status_code == 200
     client.app.dependency_overrides.clear()
     result = client.get(url).json()
+    assert result["participants"] == payload["participants"]
+    assert result["follow_up"]["interval_days"] == 90
+    calendar = client.get(url + "/checks.ics")
+    assert (
+        calendar.status_code == 200 and "RRULE:FREQ=DAILY;INTERVAL=90" in calendar.text
+    )
+    assert "TRIGGER:-P1D" in calendar.text
+    assert "API test" not in calendar.text
     assert result["surveys"][0]["survival_percent"] == 100
     assert not {"footprint", "owner", "actor", "request_id"}.intersection(result)
     assert (
@@ -271,3 +286,27 @@ def test_private_errors_are_not_cached_or_echoed(api):
     assert response.status_code == 422
     assert "private input" not in response.text
     assert "no-store" in response.headers["Cache-Control"]
+
+
+def test_checks_follow_actual_planting_and_keep_partial_due():
+    from .drives import follow_up
+
+    drive = {"status": "planned", "planned_on": "2025-01-01", "surveys": []}
+    assert follow_up(drive) == {"kind": "Status", "due": "2025-01-01"}
+    drive.update(status="planted", planted_on="2025-01-03")
+    assert follow_up(drive)["due"] == "2025-04-03"
+    drive["surveys"].append({"checked_on": "2025-04-04", "survival_percent": None})
+    assert follow_up(drive)["due"] == "2025-04-03"
+    drive["surveys"].append({"checked_on": "2025-04-05", "survival_percent": 0})
+    assert follow_up(drive)["due"] == "2025-07-02"
+    assert follow_up({"status": "cancelled"}) is None
+
+
+def test_low_ndvi_includes_ties_but_excludes_city_and_missing():
+    from .maps import low_vegetation
+
+    rows = {i: {"ndvi": {"mean": i}} for i in range(11)}
+    rows.update(
+        {None: {"ndvi": {"mean": -5}}, 11: {"ndvi": {"mean": 1}}, 12: {"ndvi": None}}
+    )
+    assert low_vegetation(rows) == {0, 1, 11}

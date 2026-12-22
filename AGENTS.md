@@ -23,7 +23,7 @@
 
 ## Automatic data updates
 
-- Run the same GitHub Actions workflow weekly and through the manual Run workflow button. Query Google Earth Engine using a service account with credentials stored only in GitHub Secrets. Never expose credentials in logs, artifacts or the frontend.
+- Run the same GitHub Actions workflow daily and through the manual Run workflow button. Query Google Earth Engine using a service account with credentials stored only in GitHub Secrets. Never expose credentials in logs, artifacts or the frontend.
 - Build the current map from the newest valid cloud-free Landsat 8/9 observation per pixel over a rolling 90 days. Fill gaps only with the newest valid older observations up to 12 months from the run cutoff. Leave remaining gaps missing.
 - Mark fallback pixels and show their age. Display observation dates separately from the last successful update. Preserve source and acquisition date per pixel.
 - Check recent and total coverage separately before publication. On failure or poor coverage, retain the last good release and timestamp, mark it stale and notify the site owner. Verify alert delivery.
