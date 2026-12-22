@@ -335,9 +335,8 @@ function Details({
 
 export function Explore({
   data,
-  period,
+  requestedPeriod,
   changePeriod,
-  waiting,
   heat,
   setHeat,
   about,
@@ -345,15 +344,16 @@ export function Explore({
   navigate,
 }: {
   data: Publication;
-  period: string;
+  requestedPeriod: string;
   changePeriod: (p: string) => void;
-  waiting: boolean;
   heat: boolean;
   setHeat: (v: boolean) => void;
   about: () => void;
   ranked: boolean;
   navigate: (page: string) => void;
 }) {
+  const period = data.period;
+  const [playbackSession, resetPlayback] = useState(0);
   const [id, select] = useState(() =>
     new URLSearchParams(location.search).get("ward"),
   );
@@ -406,8 +406,11 @@ export function Explore({
               <CalendarDays />
               <select
                 aria-label="Observation period"
-                value={period}
-                onChange={(e) => changePeriod(e.target.value)}
+                value={requestedPeriod}
+                onChange={(e) => {
+                  resetPlayback((n) => n + 1);
+                  changePeriod(e.target.value);
+                }}
               >
                 {data.periods.map((p) => (
                   <option key={p} value={p}>
@@ -421,10 +424,11 @@ export function Explore({
         </div>
         {!ranked && (
           <Timeline
+            key={playbackSession}
             periods={data.periods}
-            period={period}
+            period={requestedPeriod}
             change={changePeriod}
-            waiting={waiting}
+            waiting={period !== requestedPeriod}
           />
         )}
         <span className="credit">USGS Landsat · {data.boundary_source}</span>

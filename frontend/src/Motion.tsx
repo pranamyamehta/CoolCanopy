@@ -73,8 +73,8 @@ export function Timeline({
   const next = years[index + 1];
   const reduce = useReducedMotion();
   useEffect(() => {
-    if (!playing || waiting) return;
-    if (!next || index < 0) {
+    if (!playing || waiting || index < 0) return;
+    if (!next) {
       setPlaying(false);
       return;
     }

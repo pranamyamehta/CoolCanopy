@@ -216,8 +216,7 @@ export default function App() {
           <Explore
             key={visit}
             data={publication}
-            period={publication.period}
-            waiting={publication.period !== period}
+            requestedPeriod={period}
             heat={heat}
             setHeat={setHeat}
             changePeriod={setPeriod}
@@ -328,7 +327,7 @@ export default function App() {
               The scale spans ward averages for the selected period. Dark
               outlines on the heat map mark hotspots. Dashed edges mean partial
               data.{" "}
-              {period === "current"
+              {publication?.period === "current"
                 ? "Gaps in the last 90 days use valid observations up to a year old."
                 : "Each season uses the median at each pixel."}
             </p>
