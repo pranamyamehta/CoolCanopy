@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from shapely.geometry import shape
 
-from .raster import render
+from .raster import observation, render
 
 PERIOD = Annotated[str, Query(pattern=r"^(current|[0-9]{4})$")]
 LIMIT = Annotated[int, Query(ge=1, le=3690)]
@@ -120,6 +120,20 @@ def layers(s: S):
         "units": {"temperature": "ground surface temperature (°C)", "ndvi": "unitless"},
         "legend": {"temperature": [15, 55], "ndvi": [-1, 1], "age": "days at cutoff"},
     }
+
+
+@router.get("/observation")
+def point_observation(
+    s: S,
+    release: str,
+    metric: Literal["temperature", "ndvi"],
+    lat: Annotated[float, Query(ge=-85.051129, le=85.051129)],
+    lon: Annotated[float, Query(ge=-180, le=180)],
+):
+    folder = s.require()
+    if release != s.publication["release"]:
+        raise HTTPException(409, "Reload for the latest observations")
+    return {"observation": observation(folder, s.meta, lon, lat, metric)}
 
 
 @router.get("/layers/{layer}/tiles/{z}/{x}/{y}")
@@ -461,6 +475,8 @@ def export(
         )
     rows = s.rows(period)
     fields = []
+    window = s.window(period) or {}
+    source = s.settings["wards"]
     for key in ids or s.wards:
         a = s.area(key, rows)
         flat = {
@@ -468,7 +484,24 @@ def export(
             "name": a["name"],
             "period": period,
             "release": s.publication.get("release"),
-            "boundary_source": s.settings["wards"]["url"],
+            "updated": s.publication.get("last_updated"),
+            "cutoff": s.meta.get("cutoff"),
+            "window_start": window.get("start"),
+            "window_end": window.get("end"),
+            "method": window.get("method"),
+            "temperature_unit": "ground surface temperature (°C)",
+            "ndvi_unit": "unitless vegetation index",
+            "boundary_publisher": source["publisher"],
+            "boundary_vintage": source["vintage"],
+            "boundary_retrieved": source["retrieved"],
+            "boundary_version": source["sha256"],
+            "boundary_source": source["url"],
+            "processing_version": s.meta.get("version"),
+            "pixel_metres": s.meta.get("pixel_metres"),
+            "satellite_retrieved": s.meta.get("retrieved"),
+            "satellite_licences": "; ".join(
+                x["licence"] for x in s.meta.get("sources", [])
+            ),
             "licence": s.settings["wards"]["licence"],
             "satellite_sources": " ".join(x["url"] for x in s.meta.get("sources", [])),
         }

@@ -107,6 +107,11 @@ def validate(root, config, cities, pointer):
             first, actual = check_period(
                 folder / period, wards, settings, period == "current"
             )
+            method = read(folder / period / "metadata.json")["method"]
+            if method != (
+                "latest clear" if period == "current" else "per-pixel median"
+            ):
+                raise ValueError("Incompatible observation method")
             if actual != last or (
                 period != "current" and first.isoformat() != f"{period}-{start}"
             ):

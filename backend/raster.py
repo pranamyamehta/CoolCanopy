@@ -1,6 +1,6 @@
 import io
 import json
-from datetime import date
+from datetime import date, timedelta
 from math import pi
 
 import numpy as np
@@ -8,10 +8,42 @@ import rasterio
 from PIL import Image
 from rasterio.features import geometry_mask
 from rasterio.transform import from_bounds
-from rasterio.warp import reproject, transform_bounds, transform_geom
+from rasterio.warp import reproject, transform, transform_bounds, transform_geom
 from shapely.geometry import box, shape
 
 EARLY = {"message": "Too early to measure"}
+
+
+def observation(folder, meta, lon, lat, metric):
+    """Resolve one pixel and its own acquisition bands in the release grid."""
+    xs, ys = transform("EPSG:4326", meta["crs"], [lon], [lat])
+    x, y = xs[0], ys[0]
+    for tile in json.loads((folder / "tiles.json").read_bytes()):
+        left, bottom, right, top = tile["bounds"]
+        if not (left <= x < right and bottom < y <= top):
+            continue
+        with rasterio.open(folder / tile["file"]) as src:
+            bands = [
+                src.descriptions.index(metric + suffix) + 1
+                for suffix in ("", "_day", "_scene", "_older")
+            ]
+            sample = next(src.sample([(x, y)], indexes=bands, masked=True))
+            if np.ma.is_masked(sample):
+                return None
+            value, day, index, older = sample
+            scenes = json.loads((folder / "metadata.json").read_bytes())["scenes"]
+            if not 1 <= index <= len(scenes):
+                return None
+            observed = date(1970, 1, 1) + timedelta(days=int(day))
+            return {
+                "value": float(value),
+                "observed": observed.isoformat(),
+                "age_days": (date.fromisoformat(meta["cutoff"]) - observed).days,
+                "cutoff": meta["cutoff"],
+                "older": bool(older),
+                "scene": scenes[int(index) - 1],
+            }
+    return None
 
 
 def render(folder, layer, z, x, y, meta):
@@ -50,6 +82,11 @@ def render(folder, layer, z, x, y, meta):
     for i in range(3):
         rgba[:, :, i][visible] = np.interp(scale[visible], [0, 0.5, 1], colors[:, i])
     rgba[:, :, 3][visible] = 220
+    if layer.endswith("_older"):
+        # Align diagonal stripes across adjacent 256 px tiles.
+        rows, cols = np.indices(result.shape)
+        rgba[visible] = (255, 255, 255, 65)
+        rgba[visible & ((rows + cols) % 8 < 2)] = (33, 23, 48, 190)
     buf = io.BytesIO()
     Image.fromarray(rgba).save(buf, format="PNG")
     return buf.getvalue()

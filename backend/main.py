@@ -6,6 +6,7 @@ from time import monotonic
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
@@ -77,6 +78,21 @@ def create_app(
     buckets = {}
     minute = int(monotonic() // 60)
 
+    @api.exception_handler(RequestValidationError)
+    async def invalid_request(request: Request, error: RequestValidationError):
+        # Do not echo submitted private geometry or other rejected input.
+        fields = sorted(
+            {
+                str(e["loc"][1])
+                for e in error.errors()
+                if len(e["loc"]) > 1 and e["type"] != "extra_forbidden"
+            }
+        )
+        message = (
+            "Check " + ", ".join(fields) if fields else "Check the submitted fields"
+        )
+        return JSONResponse({"detail": message}, status_code=422)
+
     @api.middleware("http")
     async def privacy(request: Request, call_next):
         nonlocal minute
@@ -90,11 +106,19 @@ def create_app(
                 return JSONResponse(
                     {"detail": "Please retry in a minute"},
                     status_code=429,
-                    headers={"Retry-After": "60"},
+                    headers={"Retry-After": "60", "Cache-Control": "private, no-store"},
                 )
             buckets[key] = buckets.get(key, 0) + 1
         response = await call_next(request)
-        if "authorization" in request.headers or request.method != "GET":
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "same-origin"
+        if (
+            "authorization" in request.headers
+            or request.method != "GET"
+            or "/me/" in request.url.path
+            or "/admin/" in request.url.path
+            or request.url.path.endswith("/observation")
+        ):
             response.headers["Cache-Control"] = "private, no-store"
         return response
 
