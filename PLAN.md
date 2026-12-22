@@ -13,7 +13,7 @@ Help residents explore heat and green cover across Bengaluru’s entire municipa
 | Register or update | Choose the area, enter a title, planned date and target count, review public fields and submit. After signing in with Google, owners can change status, record actual planting date and count, and add dated survival checks. |
 | Downloads and sources | Choose dataset, area, period and permitted format. Show provenance, licence, refresh date, coverage and calculation notes alongside the download. |
 
-Use an original, modern, map-first layout with light and dark modes. Use a light yellow to dark red heat scale, a separate green vegetation scale and numeric labels in both themes. Outline the hottest 10% of wards including ties on the heat map. Show observation dates and the last update near the legend. Keep text minimal. On phones, use a collapsible area panel and a list that works without the map. Keep filters in shareable URLs without private details. Provide clear loading, empty, unavailable and retry states. Use short labels and show details on demand.
+Use an original, modern, map-first layout with light and dark modes. Use green through yellow to orange-red for heat, reverse the scale for vegetation and show numeric labels in both themes. Outline the hottest 10% of wards including ties on the heat map. Show observation dates and the last update near the legend. Keep text minimal. On phones, use a collapsible area panel and a list that works without the map. Keep filters in shareable URLs without private details. Provide clear loading, empty, unavailable and retry states. Use short labels and show details on demand.
 
 ## Data and architecture
 

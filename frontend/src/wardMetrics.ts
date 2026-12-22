@@ -26,29 +26,18 @@ export function range(wards: Ward[], heat: boolean) {
     .filter((v): v is number => v != null);
   return [Math.min(...vals), Math.max(...vals)];
 }
-// ColorBrewer sequential YlOrRd and YlGn (low to high).
 const heatScale = [
-  "#ffffcc",
-  "#ffeda0",
-  "#fed976",
-  "#feb24c",
-  "#fd8d3c",
-  "#fc4e2a",
-  "#e31a1c",
-  "#bd0026",
-  "#800026",
+  "#148567",
+  "#64b888",
+  "#add47e",
+  "#e5e281",
+  "#ffd16a",
+  "#ffa34e",
+  "#fa753b",
+  "#df492c",
+  "#af302b",
 ];
-const vegetationScale = [
-  "#ffffe5",
-  "#f7fcb9",
-  "#d9f0a3",
-  "#addd8e",
-  "#78c679",
-  "#41ab5d",
-  "#238443",
-  "#006837",
-  "#004529",
-];
+const vegetationScale = [...heatScale].reverse();
 export function palette(heat: boolean) {
   return heat ? heatScale : vegetationScale;
 }

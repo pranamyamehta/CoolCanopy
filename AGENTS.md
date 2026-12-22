@@ -19,7 +19,7 @@
 - Rank by heat and green cover first. Add population and planting space only where reliable data supports comparison. Explain every rank and tell users to check land on the ground before planting.
 - Allow public browsing and downloads without sign-in. Require Google sign-in for drive registration and updates. Only owners may edit their drives or record survival.
 - Keep new drives hidden from all public views, APIs, counts and downloads until admin approval. Authorize admins server-side using verified Google emails in the ADMIN_EMAILS environment variable. Never expose the list. Admins may approve but cannot edit other users’ drives.
-- Use an original, modern, map-first design with light and dark modes. Use a colour-blind-safe light yellow to dark red scale for heat. Reserve green for vegetation on the map. Outline the hottest 10% including ties and keep numeric labels. Test both themes.
+- Use an original, modern, map-first design with light and dark modes. Use green through yellow to orange-red for heat and reverse the scale for vegetation. Outline the hottest 10% including ties and keep numeric labels. Test both themes.
 
 ## Automatic data updates
 

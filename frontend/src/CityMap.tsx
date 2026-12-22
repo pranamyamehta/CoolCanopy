@@ -219,11 +219,7 @@ export default function CityMap({
   }, [geo, data, heat, active, pick]);
   return (
     <>
-      <div
-        ref={el}
-        className={heat ? "geo heat-layer" : "geo"}
-        aria-label="Interactive ward map"
-      />
+      <div ref={el} className="geo" aria-label="Interactive ward map" />
       {state !== "ready" && (
         <div className="map-state">
           {state === "loading" ? (
