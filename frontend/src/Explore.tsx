@@ -20,14 +20,7 @@ import { Button } from "./components/ui/button";
 import CityMap from "./CityMap";
 import type { Publication, Ward } from "./WardCoverage";
 import { percent } from "./WardCoverage";
-import {
-  reading,
-  temp,
-  vegetation,
-  matches,
-  shortDate,
-  partial,
-} from "./explore";
+import { reading, vegetation, matches, shortDate, partial } from "./explore";
 
 function SearchBox({
   data,
@@ -357,9 +350,11 @@ export function Explore({
     else u.searchParams.delete("ward");
     history.replaceState(null, "", u);
   }, [active]);
-  const hottest = data.wards
-    .filter((w) => temp(w) != null)
-    .sort((a, b) => temp(b)! - temp(a)!);
+  const [expanded, setExpanded] = useState(false);
+  const byId = new Map(data.wards.map((ward) => [ward.id, ward]));
+  const hottest = data.hotspotIds
+    .map((id) => byId.get(id))
+    .filter((w): w is Ward => w !== undefined);
   const city = data.municipality;
   const top = hottest[0];
   const index = top && vegetation(top);
@@ -455,12 +450,26 @@ export function Explore({
               </div>
               <div className="subhead">
                 <Flame />
-                Hottest wards
+                Hottest 10% of wards
                 <button aria-label="How hotspots work" onClick={about}>
                   <Info size={16} />
                 </button>
               </div>
-              <WardRows rows={hottest.slice(0, 3)} pick={pick} />
+              <WardRows
+                rows={expanded ? hottest : hottest.slice(0, 3)}
+                pick={pick}
+              />
+              {hottest.length > 3 && (
+                <button
+                  className="text-sm font-bold text-[var(--accent)] py-1"
+                  aria-expanded={expanded}
+                  onClick={() => setExpanded(!expanded)}
+                >
+                  {expanded
+                    ? "Show fewer"
+                    : `Show all ${hottest.length} hotspots`}
+                </button>
+              )}
               <section className="why">
                 <h2>
                   <Leaf />

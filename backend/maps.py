@@ -195,6 +195,22 @@ def ward_map(s: S, request: Request, version: str):
     )
 
 
+def hottest_wards(rows):
+    """Round the top tenth up, keeping exact ties before any filtering or paging."""
+    ranked = sorted(
+        (
+            row
+            for key, row in rows.items()
+            if key is not None and row["temperature"]["mean"] is not None
+        ),
+        key=lambda row: (-row["temperature"]["mean"], row["id"]),
+    )
+    if not ranked:
+        return []
+    cutoff = ranked[(len(ranked) - 1) // 10]["temperature"]["mean"]
+    return [row for row in ranked if row["temperature"]["mean"] >= cutoff]
+
+
 @router.get("/areas")
 def areas(
     s: S,
@@ -219,6 +235,7 @@ def areas(
     return {
         "total": len(matches),
         "municipality": rows.get(None),
+        "hotspot_ids": [row["id"] for row in hottest_wards(rows)],
         "items": matches[offset : offset + limit],
         "period": period,
         "window": s.window(period),
@@ -256,21 +273,14 @@ def compare(
 def hotspots(s: S, period: PERIOD = "current", limit: LIMIT = 50, offset: OFFSET = 0):
     s.require(period)
     rows = s.rows(period)
-    mean = rows.pop(None)["temperature"]["mean"]
-    hot = sorted(
-        [
-            a
-            for a in rows.values()
-            if a["temperature"]["mean"] is not None and a["temperature"]["mean"] > mean
-        ],
-        key=lambda a: -a["temperature"]["mean"],
-    )
+    hot = hottest_wards(rows)
     return {
         "period": period,
         "window": s.window(period),
         "release": s.publication["release"],
-        "city_mean_c": mean,
-        "method": "Wards above the city mean ground surface temperature",
+        "city_mean_c": rows[None]["temperature"]["mean"],
+        "cutoff_c": hot[-1]["temperature"]["mean"] if hot else None,
+        "method": "Hottest 10% of wards by average ground surface temperature, rounded up and including ties",
         "total": len(hot),
         "items": hot[offset : offset + limit],
     }

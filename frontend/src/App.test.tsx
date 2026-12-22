@@ -128,7 +128,7 @@ it("flags either metric below 90% and distinguishes recent and seasonal gaps", a
   expect(screen.queryByText(/Last 90 days/)).toBeNull();
 });
 
-it("uses published averages, resolves a verified alias and shows the original hotspot rule", async () => {
+it("uses published averages, resolves a verified alias and shows the hottest 10% including ties", async () => {
   const metric = { mean: 30, coverage: 1, recent: 1 };
   const ward = {
     id: "a",
@@ -155,6 +155,7 @@ it("uses published averages, resolves a verified alias and shows the original ho
           release: "test",
           total: 1,
           items: [ward],
+          hotspot_ids: ["a"],
           municipality,
         });
       if (path.includes("/drives?")) return Response.json([]);
@@ -163,7 +164,8 @@ it("uses published averages, resolves a verified alias and shows the original ho
   );
   render(<App />);
   await screen.findByText("30.0°C");
-  expect(screen.getByText(/1 of 1 wards are warmer/)).toBeTruthy();
+  expect(screen.getByText(/Hottest 10% of wards/)).toBeTruthy();
+  expect(screen.getByText(/tied at the cutoff/)).toBeTruthy();
   await screen.findByText(/Map unavailable/);
   const input = screen.getByLabelText("Search areas");
   fireEvent.change(input, { target: { value: "Match" } });

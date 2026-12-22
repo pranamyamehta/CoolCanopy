@@ -26,6 +26,7 @@ export type Publication = {
   boundary_version: string;
   boundary_source: string;
   municipality: Ward;
+  hotspotIds: string[];
   sources: { url: string; licence: string; collection: string }[];
   window?: { start: string; end: string };
   last_updated: string;
