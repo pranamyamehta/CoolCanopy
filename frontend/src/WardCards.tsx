@@ -1,12 +1,6 @@
+import { Downloads } from "./Downloads";
 import { useEffect, useState, useMemo } from "react";
-import {
-  Download,
-  GitCompareArrows,
-  Leaf,
-  Sprout,
-  Thermometer,
-  X,
-} from "lucide-react";
+import { GitCompareArrows, Leaf, Sprout, Thermometer, X } from "lucide-react";
 import { percent, type Ward, type Publication } from "./WardCoverage";
 import { partial, reading, shortDate, temp, vegetation } from "./wardMetrics";
 
@@ -218,7 +212,19 @@ export function WardCards({
   ward: Ward;
   heat: boolean;
 }) {
-  const [others, setOthers] = useState<string[]>([]);
+  const [others, setOthers] = useState<string[]>(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get("ward") !== ward.id) return [];
+    return [...new Set(params.getAll("compare"))]
+      .filter((id) => id !== ward.id && data.wards.some((w) => w.id === id))
+      .slice(0, 2);
+  });
+  useEffect(() => {
+    const u = new URL(location.href);
+    u.searchParams.delete("compare");
+    others.forEach((id) => u.searchParams.append("compare", id));
+    window.history.replaceState(null, "", u);
+  }, [others]);
   const wards = [
     ward,
     ...others
@@ -287,13 +293,6 @@ export function WardCards({
     [data.wards, ward.id, others],
   );
   const temps = data.wards.map(temp).filter((n): n is number => n != null);
-  const download =
-    data.base +
-    "/exports?" +
-    query +
-    "&" +
-    new URLSearchParams({ period: data.period, release }) +
-    "&format=";
   return (
     <section className="ward-cards">
       <h1>{wards.length === 1 ? ward.name : "Compare wards"}</h1>
@@ -406,18 +405,7 @@ export function WardCards({
           </article>
         );
       })}
-      <div className="ward-exports">
-        {["csv", "geojson"].map((format) => (
-          <a
-            key={format}
-            download={"wards-" + data.period + "." + format}
-            href={download + format}
-          >
-            <Download size={16} />
-            {format === "csv" ? "CSV" : "GeoJSON"}
-          </a>
-        ))}
-      </div>
+      <Downloads data={data} ids={wards.map((w) => w.id)} />
       <div className="plant-guide">
         <h2>
           <Sprout />

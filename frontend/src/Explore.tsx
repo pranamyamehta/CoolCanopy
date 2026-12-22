@@ -1,3 +1,4 @@
+import { PixelReading } from "./PixelReading";
 import { useList, type Drive, statuses } from "./driveApi";
 import { Count, Timeline } from "./Motion";
 import { useState, useEffect, useCallback } from "react";
@@ -32,7 +33,16 @@ function SearchBox({
   const [open, toggle] = useState(false);
   const list = data.wards
     .filter((w) => matches(w, q))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => {
+      const term = q.trim().toLowerCase();
+      const exact = (w: Ward) =>
+        Number(
+          [w.id, w.name, w.ward_no, ...(w.aliases ?? [])].some(
+            (value) => value != null && String(value).toLowerCase() === term,
+          ),
+        );
+      return exact(b) - exact(a) || a.name.localeCompare(b.name);
+    });
   function select(w: Ward) {
     pick(w);
     toggle(false);
@@ -45,7 +55,10 @@ function SearchBox({
         if (!e.currentTarget.contains(e.relatedTarget)) toggle(false);
       }}
       onKeyDown={(e) => {
-        if (e.key === "Escape") toggle(false);
+        if (e.key === "Escape") {
+          e.currentTarget.querySelector("input")?.focus();
+          toggle(false);
+        }
       }}
     >
       <Search />
@@ -62,15 +75,33 @@ function SearchBox({
         }}
         onKeyDown={(e) => {
           if (e.key === "Enter" && list.length) select(list[0]);
-          if (e.key === "ArrowDown") {
+          if (e.key === "ArrowDown" && !open) {
+            toggle(true);
+            e.preventDefault();
+            return;
+          }
+          if (e.key === "ArrowDown" && open) {
             e.preventDefault();
             e.currentTarget.parentElement?.querySelector("button")?.focus();
           }
         }}
       />
       {open && (
-        <div className="results">
-          {!list.length && <p>No matching ward</p>}
+        <div
+          className="results"
+          onKeyDown={(e) => {
+            if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+            e.preventDefault();
+            const node = e.target as HTMLElement;
+            const next =
+              e.key === "ArrowDown"
+                ? node.nextElementSibling
+                : (node.previousElementSibling ??
+                  e.currentTarget.parentElement?.querySelector("input"));
+            if (next instanceof HTMLElement) next.focus();
+          }}
+        >
+          {!list.length && <p role="status">No matching ward</p>}
           {list.map((w) => (
             <button key={w.id} onClick={() => select(w)}>
               <MapPin size={16} />
@@ -234,15 +265,34 @@ export function Explore({
   const local = reports.items?.filter(
     (d) => d.approved && d.area_id === active?.id,
   );
-  const pick = useCallback((ward: Ward) => {
-    select(ward.id);
-    collapse(false);
-    if (matchMedia("(max-width:800px)").matches) window.scrollTo(0, 0);
-  }, []);
+  const [point, setPoint] = useState<{ lat: number; lng: number }>();
+  const pixelURL =
+    point && period === "current"
+      ? data.base +
+        "/observation?" +
+        new URLSearchParams({
+          release: data.release,
+          metric: heat ? "temperature" : "ndvi",
+          lat: point.lat.toFixed(7),
+          lon: point.lng.toFixed(7),
+        })
+      : "";
+  const pick = useCallback(
+    (ward: Ward, location?: { lat: number; lng: number }) => {
+      setPoint(location);
+      select(ward.id);
+      collapse(false);
+      if (matchMedia("(max-width:800px)").matches) window.scrollTo(0, 0);
+    },
+    [],
+  );
   useEffect(() => {
     const u = new URL(location.href);
     if (active) u.searchParams.set("ward", active.id);
-    else u.searchParams.delete("ward");
+    else {
+      u.searchParams.delete("ward");
+      u.searchParams.delete("compare");
+    }
     history.replaceState(null, "", u);
   }, [active]);
   const [expanded, setExpanded] = useState(false);
@@ -308,6 +358,12 @@ export function Explore({
             waiting={period !== requestedPeriod}
           />
         )}
+        {period !== requestedPeriod && (
+          <span role="status" className="season-loading">
+            Loading{" "}
+            {requestedPeriod === "current" ? "latest data" : requestedPeriod}…
+          </span>
+        )}
         <span className="credit">USGS Landsat · {data.boundary_source}</span>
       </section>
       <aside className={collapsed ? "folded" : ""}>
@@ -316,7 +372,8 @@ export function Explore({
           aria-expanded={!collapsed}
           onClick={() => collapse(!collapsed)}
         >
-          {active?.name ?? (ranked ? "Ward rankings" : "City overview")}{" "}
+          {active?.name ?? (ranked ? "Ward rankings" : "City overview")}
+          {collapsed && data.stale ? " · Data may be out of date" : ""}{" "}
           <ChevronDown />
         </button>
         <SearchBox data={data} pick={pick} />
@@ -337,6 +394,9 @@ export function Explore({
           )}
           {active ? (
             <>
+              {pixelURL && (
+                <PixelReading key={pixelURL} url={pixelURL} heat={heat} />
+              )}
               <WardCards data={data} ward={active} heat={heat} />
               <Button onClick={() => navigate("drives", active.id, true)}>
                 Register a drive here

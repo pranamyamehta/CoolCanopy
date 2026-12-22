@@ -9,7 +9,7 @@ import {
   startOpening,
   type Opening,
 } from "./mapMotion";
-import { Plus, Minus, Scan, Info } from "lucide-react";
+import { Plus, Minus, Scan, Info, History } from "lucide-react";
 import { percent, type Publication, type Ward } from "./WardCoverage";
 import {
   palette,
@@ -31,7 +31,7 @@ type Props = {
   period: string;
   heat: boolean;
   active?: Ward;
-  pick: (w: Ward) => void;
+  pick: (w: Ward, point?: { lat: number; lng: number }) => void;
   about: () => void;
 };
 export default function CityMap({
@@ -52,6 +52,14 @@ export default function CityMap({
   const bounds = range(data.wards, heat);
   const metric = heat ? data.municipality.temperature : data.municipality.ndvi;
   const latest = period === "current";
+  const [showAge, setAge] = useState(false);
+  const [tileError, setTileError] = useState(false);
+  const tiles =
+    data.base +
+    "/layers/" +
+    (heat ? "temperature" : "ndvi") +
+    "_older/tiles/{z}/{x}/{y}?release=" +
+    encodeURIComponent(data.release);
   const first = latest ? metric?.first : data.window?.start;
   const last = latest ? metric?.last : data.window?.end;
 
@@ -98,6 +106,27 @@ export default function CityMap({
   useLayoutEffect(() => {
     draw.current?.({ data, heat, active, pick });
   }, [geo, reduced, data, heat, active, pick]);
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !showAge || !latest) return;
+    const pane = m.getPane("freshness") ?? m.createPane("freshness");
+    pane.style.zIndex = "420";
+    pane.style.pointerEvents = "none";
+    const layer = L.tileLayer(tiles, {
+      pane: "freshness",
+      maxNativeZoom: 14,
+      maxZoom: 18,
+      noWrap: true,
+      updateWhenIdle: true,
+      keepBuffer: 1,
+    });
+    const error = () => setTileError(true);
+    layer.on("tileerror", error).addTo(m);
+    return () => {
+      layer.off("tileerror", error);
+      layer.remove();
+    };
+  }, [geo, tiles, latest, showAge, reduced]);
   // Drives are public at ward level only. Never infer a planting site.
   const open = useRef(openDrives);
   useLayoutEffect(() => {
@@ -139,15 +168,54 @@ export default function CityMap({
         .addTo(markers);
       marker.getElement()?.setAttribute("aria-label", label);
     }
+    // Keep the ward anchor fixed. Flip a badge above its anchor when a
+    // temperature label below would otherwise lose its click target.
+    const container = m.getContainer();
+    function avoidLabels() {
+      const labels = Array.from(
+        container.querySelectorAll(".map-tag"),
+        (node) => node.getBoundingClientRect(),
+      );
+      const icons = Array.from(
+        container.querySelectorAll<HTMLElement>(".drive-marker"),
+      );
+      const offsets = icons.map((icon) => {
+        const rect = icon.getBoundingClientRect();
+        const y = rect.top - Number(icon.dataset.offset ?? 0);
+        const nearby = labels.filter(
+          (r) => rect.left < r.right + 3 && rect.right > r.left - 3,
+        );
+        return (
+          [0, -44, 34, -78].find((offset) =>
+            nearby.every(
+              (r) => y + offset >= r.bottom + 3 || y + offset + 34 <= r.top - 3,
+            ),
+          ) ?? 0
+        );
+      });
+      icons.forEach((icon, i) => {
+        icon.dataset.offset = String(offsets[i]);
+        icon.style.translate = "0 " + offsets[i] + "px";
+      });
+    }
+    avoidLabels();
+    m.on("moveend", avoidLabels);
     return () => {
+      m.off("moveend", avoidLabels);
       markers.remove();
     };
-  }, [geo, drives, reduced, data.wards]);
+  }, [geo, drives, reduced, data.wards, heat]);
   return (
     <>
-      <div ref={el} className="geo" aria-label="Interactive ward map" />
+      <div
+        role="region"
+        ref={el}
+        className="geo"
+        aria-label="Interactive ward map"
+      />
       {state !== "ready" && (
         <div
+          role="status"
           className={state === "loading" ? "map-state skeleton" : "map-state"}
         >
           {state === "loading" ? (
@@ -164,6 +232,13 @@ export default function CityMap({
           )}
         </div>
       )}
+      {latest && showAge && (
+        <div className="age-key" role="status">
+          {tileError
+            ? "Older pixels unavailable. Toggle to retry."
+            : "Stripes · over 90 days old"}
+        </div>
+      )}
       <div className="zoom">
         <button aria-label="Zoom in" onClick={() => map.current?.zoomIn()}>
           <Plus />
@@ -174,6 +249,19 @@ export default function CityMap({
         <button aria-label="Fit city" onClick={() => reset.current()}>
           <Scan />
         </button>
+        {latest && (
+          <button
+            aria-pressed={showAge}
+            aria-label="Show older pixels"
+            title="Show older pixels"
+            onClick={() => {
+              setTileError(false);
+              setAge(!showAge);
+            }}
+          >
+            <History />
+          </button>
+        )}
       </div>
       <button className="legend" onClick={about}>
         <span className="scale-block">
@@ -244,15 +332,15 @@ function createScene(
       const id = feature.properties.id;
       const polygon = layer as L.Polygon;
       paths.set(id, polygon);
-      polygon.on("click", () => {
+      polygon.on("click", (event) => {
         const ward = wards.get(id);
-        if (ward) current.pick(ward);
+        if (ward) current.pick(ward, event.latlng);
       });
     },
   }).addTo(m);
   const all = group.getBounds();
   const bottom = () =>
-    el.parentElement?.querySelector(".timeline") ? 177 : 120;
+    el.parentElement?.querySelector(".timeline") ? 188 : 120;
   let baseZoom = 1;
   function padding(): L.FitBoundsOptions {
     const small = m.getSize().x < 600;

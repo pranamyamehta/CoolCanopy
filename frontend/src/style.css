@@ -1497,3 +1497,64 @@ th {
     padding-inline: 8px;
   }
 }
+
+.track input,
+.track button,
+.back,
+summary {
+  min-height: 24px;
+}
+.zoom button[aria-pressed="true"] {
+  color: var(--surface);
+  background: var(--accent);
+}
+.age-key,
+.season-loading {
+  position: absolute;
+  left: 14px;
+  top: 84px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  font-weight: 750;
+  padding: 6px 10px;
+  max-width: 65%;
+}
+.age-key::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 12px;
+  vertical-align: middle;
+  margin-right: 5px;
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--sub) 0 2px,
+    transparent 2px 5px
+  );
+}
+.season-loading {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.pixel-reading {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 800px) {
+  .age-key {
+    top: 58px;
+    left: 10px;
+  }
+}
+.download-note {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.download-note a {
+  text-decoration: underline;
+  color: var(--accent);
+}

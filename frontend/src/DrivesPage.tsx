@@ -199,10 +199,32 @@ function DriveView({
   wards: Ward[];
   change: (t: Tab, message?: string) => void;
 }) {
-  const [area, setArea] = useState(initialArea);
-  const [status, setStatus] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const params = new URLSearchParams(location.search);
+  const areaParam = params.get("area");
+  const statusParam = params.get("status") ?? "";
+  const dateParam = (key: string) => {
+    const value = params.get(key) ?? "";
+    return /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+      Number.isFinite(Date.parse(value))
+      ? value
+      : "";
+  };
+  const [area, setArea] = useState(
+    initialArea || (wards.some((w) => w.id === areaParam) ? areaParam! : ""),
+  );
+  const [status, setStatus] = useState(
+    Object.hasOwn(statuses, statusParam) ? statusParam : "",
+  );
+  const [from, setFrom] = useState(() => dateParam("from"));
+  const [to, setTo] = useState(() => dateParam("to"));
+  useEffect(() => {
+    const url = new URL(location.href);
+    for (const [key, value] of Object.entries({ area, status, from, to })) {
+      if (tab === "public" && value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    history.replaceState(null, "", url);
+  }, [tab, area, status, from, to]);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
