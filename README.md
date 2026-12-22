@@ -75,7 +75,7 @@ Open [interactive API docs](http://127.0.0.1:8000/docs). Discover city IDs at GE
 | /areas?q=… and /areas/{area_id} | Search real ward names, numbers, corporations and available aliases. Detail includes boundary geometry. |
 | /compare?ids=…&ids=… | Compare 2–10 wards in one period. |
 | /layers and /layers/{layer}/tiles/{z}/{x}/{y}?release=… | Release metadata and XYZ PNG tiles. Layer names are temperature and ndvi. Append _day for age or _older for fallback masks on the current map. |
-| /hotspots and /green-cover?area_id=… | Wards above the city mean ground surface temperature and vegetation-index summaries. No validated canopy percentage is available. |
+| /hotspots and /green-cover?area_id=… | Hottest 10% of wards by average ground surface temperature for the selected period, with the count rounded up and all ties included before display rounding. The green cover route returns vegetation-index summaries. No validated canopy percentage is available. |
 | /priorities and /sites | Ward priorities and separately verified planting sites. Missing site polygons yield no site recommendations. |
 | /sources and /exports?format=geojson | Attribution and CSV or GeoJSON exports. Repeat ids to filter wards. |
 | /drives and /drives/{key} | Approved drives and their public reports. Filter by area_id, status, planned_from or planned_to. |

@@ -234,3 +234,26 @@ def test_versioned_ward_map(api):
         assert feature["geometry"] == wards[key]["geometry"]
         lat, lon = feature["properties"]["anchor"]
         assert shape(feature["geometry"]).covers(Point(lon, lat))
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        ([], []),
+        ([None], []),
+        ([30], [0]),
+        ([31] + [30] * 9 + [None], [0]),
+        ([32, 31] + [30] * 9, [0, 1]),
+        ([32, 31, 31, 30.99999] + [30] * 7, [0, 1, 2]),
+        ([30] * 10, list(range(10))),
+        (list(range(369)), list(range(368, 331, -1))),
+    ],
+)
+def test_hotspot_cutoff(values, expected):
+    from .maps import hottest_wards
+
+    rows = {
+        i: {"id": i, "temperature": {"mean": value}} for i, value in enumerate(values)
+    }
+    rows[None] = {"id": None, "temperature": {"mean": 100}}
+    assert [row["id"] for row in hottest_wards(rows)] == expected

@@ -16,4 +16,4 @@ Use the shared [measurement helpers](frontend/src/explore.ts). The legend spans 
 
 Show current observation dates separately from publication time. Seasonal views use the published composite window. NDVI is a vegetation index. Avoid interpreting it as a percentage or inferring why a particular ward is hot from a single observation.
 
-Use the published priority order. Explain the equal weighting of heat and low greenness. Require a ground check and permission before planting. The Home list of hottest wards is a short preview. It does not redefine the API hotspot rule.
+Use the published priority order. Explain the equal weighting of heat and low greenness. Require a ground check and permission before planting. Home previews three hotspots and can expand to the full list. Use the API’s ordered ward IDs for the hottest 10% in each period. Round the count up and include all wards tied at the cutoff using unrounded measurements.

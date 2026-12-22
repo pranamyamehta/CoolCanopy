@@ -87,6 +87,7 @@ export default function App() {
         return;
       }
       let municipality;
+      let hotspotIds: string[] = [];
       const wards: Publication["wards"] = [];
       let windowDates: Publication["window"];
       while (true) {
@@ -103,6 +104,7 @@ export default function App() {
           throw Error("Incomplete release");
         windowDates = page.window;
         municipality = page.municipality;
+        hotspotIds = page.hotspot_ids ?? [];
         wards.push(...page.items);
         if (wards.length >= page.total) break;
       }
@@ -111,6 +113,7 @@ export default function App() {
         wards,
         window: windowDates,
         municipality,
+        hotspotIds,
         base: "/api/v1/cities" + base,
         city: list.find((c) => c.id === id)?.name,
       });
@@ -292,16 +295,11 @@ export default function App() {
           <>
             <strong>Hotspots</strong>
             <p className="mb-4">
-              {
-                publication.wards.filter(
-                  (w) =>
-                    (w.temperature?.mean ?? -Infinity) >
-                    (publication.municipality.temperature?.mean ?? Infinity),
-                ).length
-              }{" "}
-              of {publication.wards.length} wards are warmer than the citywide
-              average. Each ward counts once. The city average uses all valid
-              pixels.
+              {publication.hotspotIds.length} of {publication.wards.length}{" "}
+              wards qualify this period. We rank wards by average ground surface
+              temperature, take the hottest 10% and round the number of wards
+              up. All wards tied at the cutoff qualify. We compare
+              temperatures before rounding them for display.
             </p>
             <strong>Ward averages</strong>
             <p className="mb-4">
