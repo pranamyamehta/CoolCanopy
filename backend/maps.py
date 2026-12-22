@@ -269,6 +269,73 @@ def compare(
     }
 
 
+def seasonal_rows(s: Snapshot, year: str):
+    """Exclude rolling data and seasons with a different window or method."""
+    config = s.meta["config"]
+    start, end = config["season_start"], config["season_end"]
+    window = s.window(year)
+    if (
+        window["start"] != f"{year}-{start}"
+        or window["end"] != f"{int(year) + int(end < start)}-{end}"
+        or window["end"] > s.meta["cutoff"]
+        or window["method"] != "per-pixel median"
+    ):
+        return {}
+    return s.rows(year)
+
+
+def seasonal_value(rows, key, metric, minimum):
+    value = rows.get(key, {}).get(metric)
+    if value and value.get("mean") is not None and value["coverage"] >= minimum:
+        return value
+    return None
+
+
+@router.get("/insights")
+def insights(s: S):
+    """Compare ward IDs on the same boundaries within a single release."""
+    s.require()
+    config = s.meta["config"]
+    years = [int(y) for y in s.meta["periods"] if re.fullmatch(r"[0-9]{4}", y)]
+    latest = max(years, default=2020)
+    trend = []
+    endpoints = {}
+    for year in range(2021, latest + 1):
+        rows = seasonal_rows(s, str(year)) if year in years else {}
+        city = seasonal_value(rows, None, "temperature", config["min_season"])
+        trend.append({"year": year, "temperature": city})
+        if year in (2021, latest):
+            endpoints[year] = rows
+    changes = []
+    if len(endpoints) == 2:
+        for key, feature in s.wards.items():
+            before, after = [
+                seasonal_value(rows, key, "temperature", config["min_season"])
+                for rows in (endpoints[2021], endpoints[latest])
+            ]
+            if before and after:
+                changes.append(
+                    {
+                        "id": key,
+                        "name": feature["properties"]["name"],
+                        "before": before["mean"],
+                        "after": after["mean"],
+                        "coverage": min(before["coverage"], after["coverage"]),
+                        "change": after["mean"] - before["mean"],
+                    }
+                )
+    return {
+        "release": s.publication["release"],
+        "last_updated": s.publication["last_updated"],
+        "stale": s.publication["stale"],
+        "start": config["season_start"],
+        "end": config["season_end"],
+        "trend": trend,
+        "total": len(s.wards),
+        "changes": sorted(changes, key=lambda item: item["change"]),
+    }
+
+
 @router.get("/ward-insights")
 def ward_insights(s: S, ids: Annotated[list[str], Query(min_length=1, max_length=3)]):
     """Read priority and matching seasonal measurements from one release."""
@@ -283,22 +350,13 @@ def ward_insights(s: S, ids: Annotated[list[str], Query(min_length=1, max_length
     for year in sorted(s.meta["periods"]):
         if not re.fullmatch(r"[0-9]{4}", year):
             continue
-        window = s.window(year)
-        aligned = (
-            window["start"] == f"{year}-{start}"
-            and window["end"] == f"{int(year) + int(end < start)}-{end}"
-            and window["method"] == "per-pixel median"
-        )
-        rows = s.rows(year) if aligned else {}
+        rows = seasonal_rows(s, year)
         readings = {}
         for key in ids:
             readings[key] = {}
             for metric in METRICS:
-                value = rows.get(key, {}).get(metric)
-                readings[key][metric] = (
-                    value
-                    if value and value["coverage"] >= config["min_season"]
-                    else None
+                readings[key][metric] = seasonal_value(
+                    rows, key, metric, config["min_season"]
                 )
         history.append({"year": year, "readings": readings})
     return {

@@ -92,6 +92,21 @@ def test_published_branch(tmp_path):
                             assert date.fromisoformat(
                                 values["first"]
                             ) <= date.fromisoformat(values["last"])
+            summary = client.get(root + "/insights").json()
+            assert summary["release"] == layers["release"]
+            years = sorted(p for p in layers["periods"] if p.isdigit())
+            assert [str(t["year"]) for t in summary["trend"]] == years
+            for point in summary["trend"]:
+                assert (
+                    point["temperature"]
+                    == snapshot.rows(str(point["year"]))[None]["temperature"]
+                )
+            if len(years) > 1:
+                first, last = snapshot.rows(years[0]), snapshot.rows(years[-1])
+                assert [r["change"] for r in summary["changes"]] == sorted(
+                    last[k]["temperature"]["mean"] - first[k]["temperature"]["mean"]
+                    for k in snapshot.wards
+                )
             ids = list(snapshot.wards)[:3]
             insights = client.get(root + "/ward-insights", params={"ids": ids}).json()
             assert insights["release"] == layers["release"]
