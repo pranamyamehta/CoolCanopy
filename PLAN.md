@@ -6,6 +6,7 @@ Help residents explore heat and green cover across Bengaluru’s entire municipa
 
 | Page | What people can do |
 | --- | --- |
+| Insights | Compare seasonal trends and drive results. Separately, show changes since the last successful check, both check and newest image dates, hotspot movements and the previous CSV. Suppress deltas for identical imagery. |
 | Explore (home) | Search by neighbourhood, ward name or verified alias, choose from a list or tap the Leaflet map. Switch between heat and green cover for a selected period. See the legend, units, coverage, source and observation dates. Select an area for details, drives and a Compare action. |
 | Compare | Choose areas within one city. Align dates and metrics, view Recharts charts or a table, and download the selection. Explain gaps where observations cannot be compared. |
 | Where to plant | Browse ranked areas on a list or map. Show the measurements behind each rank, exclusions and a short explanation. Open an area to start a drive. Show specific sites only with verified suitability information. |
@@ -55,7 +56,8 @@ Use GET /api/v1/cities for discovery. Scope the following routes under /api/v1/c
 | GET /drives/{driveId}/temperature | Return same-season windows and change or a reason comparison is unavailable. |
 | GET /me/drives and /me/drives/{driveId} | Return only the signed-in owner’s records, including pending drives. |
 | GET /admin/drives and POST /admin/drives/{driveId}/approve | Restrict review and approval to listed admins. |
-| GET /sources and /exports | List dataset metadata and stream filtered CSV or licensed GeoJSON with release and source references. |
+| GET /insights | Return seasonal trends and the latest two-release comparison in `update`. Return null for the first release. |
+| GET /sources and /exports | List dataset metadata and stream filtered CSV or licensed GeoJSON with release and source references. Use `previous=true&release=<previous-id>` for the previous ward CSV. |
 
 Paginate lists, limit query sizes, rate-limit writes and exports, and return actionable validation errors. Require Google sign-in for writes, authorize changes by owner and prevent duplicate submissions. Apply the same privacy and licensing rules to maps, lists and downloads.
 
@@ -72,7 +74,7 @@ Paginate lists, limit query sizes, rate-limit writes and exports, and return act
 2. **Select pixels.** Fix a cutoff time for the run. For each layer and pixel, select the newest valid cloud-free Landsat 8 or 9 observation in the rolling 90 days ending at that cutoff. Mask clouds, cloud shadows, fill and invalid measurements using source quality flags. Fill only remaining gaps with the newest valid older pixel within 12 calendar months of the same cutoff. Leave anything else missing.
 3. **Show freshness.** Retain each pixel’s acquisition date, sensor, source scene and fallback flag. Mark older pixels with a pattern and legend. Show observation date and age on tap or click, area date ranges and the last successful update on the map. Include freshness and coverage in downloads. Keep the last attempted run separate from the publication timestamp.
 4. **Check coverage before publishing.** Stage a complete version. Measure valid area within 90 days and total valid area after gap filling against the full mapped extent for each layer, city and ward. Report older and missing shares separately. Set minimums for both coverage measures from verified historical runs before enabling publication. A full layer of older pixels must never hide poor recent coverage.
-5. **Publish or alert.** Switch tiles, summaries, rankings and exports together only after all checks pass. On failure or poor coverage, fail the run, keep the last good version and its timestamp, flag it as stale and notify the site owner with the affected city, reason, coverage if available and a link to the run. If no good release exists, show data unavailable. Configure and test the owner’s notification channel before launch.
+5. **Publish or alert.** Switch tiles, summaries, rankings and exports together only after all checks pass. Retain the current and immediately preceding successful release together on map-data. Remove the older snapshot on successful rotation. On failure or poor coverage, fail the run, keep the last good version and its timestamp, flag it as stale and notify the site owner with the affected city, reason, coverage if available and a link to the run. If no good release exists, show data unavailable. Configure and test the owner’s notification channel before launch.
 
 ### Refresh acceptance checks
 

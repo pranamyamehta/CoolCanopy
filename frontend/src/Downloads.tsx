@@ -2,13 +2,23 @@ import { Download } from "lucide-react";
 import { useState, type MouseEvent } from "react";
 import type { Publication } from "./WardCoverage";
 
-export function Downloads({ data, ids }: { data: Publication; ids: string[] }) {
+export function Downloads({
+  data,
+  ids,
+  previous = false,
+}: {
+  data: Pick<Publication, "base" | "period" | "release"> &
+    Partial<Pick<Publication, "sources" | "boundary_source">>;
+  ids: string[];
+  previous?: boolean;
+}) {
   const [busy, mark] = useState(false);
   const [error, fail] = useState("");
   const params = new URLSearchParams({
     period: data.period,
     release: data.release,
   });
+  if (previous) params.set("previous", "true");
   ids.forEach((id) => params.append("ids", id));
   async function save(e: MouseEvent<HTMLAnchorElement>) {
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
@@ -39,39 +49,47 @@ export function Downloads({ data, ids }: { data: Publication; ids: string[] }) {
   return (
     <>
       <div className="ward-exports">
-        {["csv", "geojson"].map((format) => (
+        {(previous ? ["csv"] : ["csv", "geojson"]).map((format) => (
           <a
             key={format}
             aria-disabled={busy}
             onClick={save}
-            download={"wards-" + data.period + "." + format}
+            download={
+              previous ? "previous.csv" : "wards-" + data.period + "." + format
+            }
             href={data.base + "/exports?" + params + "&format=" + format}
           >
             <Download size={16} />
-            {format === "csv" ? "CSV" : "GeoJSON"}
+            {previous
+              ? "Previous release CSV"
+              : format === "csv"
+                ? "CSV"
+                : "GeoJSON"}
           </a>
         ))}
       </div>
       {busy && <p role="status">Preparing download…</p>}
       {error && <p role="alert">{error}</p>}
-      <details className="download-note">
-        <summary>Sources and licences</summary>
-        <p>
-          {data.boundary_source} ·{" "}
-          {data.period === "current"
-            ? "Latest clear observations"
-            : "Seasonal pixel medians"}{" "}
-          · Ground surface temperature (°C) and NDVI.
-        </p>
-        {data.sources?.map((s) => (
-          <p key={s.url}>
-            <a href={s.url}>
-              {s.collection} · {s.licence}
-            </a>
+      {!previous && (
+        <details className="download-note">
+          <summary>Sources and licences</summary>
+          <p>
+            {data.boundary_source} ·{" "}
+            {data.period === "current"
+              ? "Latest clear observations"
+              : "Seasonal pixel medians"}{" "}
+            · Ground surface temperature (°C) and NDVI.
           </p>
-        ))}
-        <a href={data.base + "/sources"}>Full source details</a>
-      </details>
+          {data.sources?.map((s) => (
+            <p key={s.url}>
+              <a href={s.url}>
+                {s.collection} · {s.licence}
+              </a>
+            </p>
+          ))}
+          <a href={data.base + "/sources"}>Full source details</a>
+        </details>
+      )}
     </>
   );
 }
