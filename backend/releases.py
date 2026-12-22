@@ -15,6 +15,7 @@ from time import time
 
 from filelock import FileLock
 
+from . import landcover
 from .maps import METRICS, boundaries, read
 from .raster import imagery_id
 
@@ -96,6 +97,17 @@ def validate(root, config, cities, pointer):
             )
         ):
             raise ValueError("Incompatible release configuration")
+        cover_file = folder / "land-cover.json"
+        if "land_cover" in meta or cover_file.exists():
+            cover = read(cover_file)
+            landcover.validate(cover, settings, wards)
+            expected_cover = {
+                **landcover.SOURCE,
+                "retrieved": cover["retrieved"],
+                "sha256": hashlib.sha256(cover_file.read_bytes()).hexdigest(),
+            }
+            if meta.get("land_cover") != expected_cover:
+                raise ValueError("Invalid land cover metadata")
         cutoff = date.fromisoformat(meta["cutoff"])
         start, end = settings["season_start"], settings["season_end"]
         expected = {"current": cutoff}

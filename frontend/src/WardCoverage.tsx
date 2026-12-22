@@ -12,6 +12,14 @@ type Metric = {
   mean: number | null;
 };
 export type Ward = {
+  land_cover?: {
+    built_up: number;
+    vegetation: number;
+    water: number;
+    other: number;
+    coverage: number;
+  };
+  low_vegetation?: boolean;
   aliases?: string[];
   id: string;
   name: string;
@@ -21,6 +29,14 @@ export type Ward = {
   ndvi: Metric | null;
 };
 export type Publication = {
+  land_cover_source?: {
+    name: string;
+    url: string;
+    year: number;
+    licence: string;
+    retrieved: string;
+  };
+  sites_configured?: boolean;
   period: string;
   cityId: string;
   periods: string[];
