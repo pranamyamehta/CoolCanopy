@@ -671,29 +671,22 @@ th {
 .map-tag b {
   color: var(--accent);
 }
-.heat-layer .map-tag b {
-  color: var(--warm);
-}
-.heat-layer {
-  --tag: #5a1128;
-  --tag-value: #ffdfa0;
-}
 .featured {
-  background: var(--tag, #18372b);
+  background: #18372b;
   color: white;
   font-size: 13px;
   padding: 9px 12px;
 }
 .featured:before {
-  border-top-color: var(--tag, #18372b);
+  border-top-color: #18372b;
 }
 .featured:after {
   background: #f15c2d;
   border-color: white;
   box-shadow: 0 0 0 6px #fff6;
 }
-.geo .map-tag.featured b {
-  color: var(--tag-value, #a5e9be);
+.featured b {
+  color: #ffbe83;
 }
 @keyframes appear {
   from {
