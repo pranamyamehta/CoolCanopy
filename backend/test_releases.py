@@ -92,6 +92,27 @@ def test_published_branch(tmp_path):
                             assert date.fromisoformat(
                                 values["first"]
                             ) <= date.fromisoformat(values["last"])
+            ids = list(snapshot.wards)[:3]
+            insights = client.get(root + "/ward-insights", params={"ids": ids}).json()
+            assert insights["release"] == layers["release"]
+            ranks = {
+                r["id"]: r["rank"] for r in read(snapshot.folder / "rankings.json")
+            }
+            assert insights["priority"] == {k: ranks[k] for k in ids}
+            for item in insights["history"]:
+                assert item["year"] != "current"
+                rows = snapshot.rows(item["year"])
+                for key in ids:
+                    assert item["readings"][key] == {m: rows[key][m] for m in METRICS}
+            assert len(insights["history"]) == len(layers["periods"]) - 1
+            for invalid in (ids + ids[:1], ids[:1] * 2, ["unknown"]):
+                assert (
+                    client.get(
+                        root + "/ward-insights", params={"ids": invalid}
+                    ).status_code
+                    == 422
+                )
+            assert client.get(root + "/exports?release=old").status_code == 409
             assert client.get(root + "/priorities").json()["total"] == len(
                 snapshot.wards
             )

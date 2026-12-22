@@ -269,6 +269,48 @@ def compare(
     }
 
 
+@router.get("/ward-insights")
+def ward_insights(s: S, ids: Annotated[list[str], Query(min_length=1, max_length=3)]):
+    """Read priority and matching seasonal measurements from one release."""
+    s.require()
+    if len(set(ids)) != len(ids) or any(key not in s.wards for key in ids):
+        raise HTTPException(422, "Choose up to three different wards in this city")
+    rankings = read(s.folder / "rankings.json")
+    ranks = {item["id"]: item["rank"] for item in rankings}
+    config = s.meta["config"]
+    start, end = config["season_start"], config["season_end"]
+    history = []
+    for year in sorted(s.meta["periods"]):
+        if not re.fullmatch(r"[0-9]{4}", year):
+            continue
+        window = s.window(year)
+        aligned = (
+            window["start"] == f"{year}-{start}"
+            and window["end"] == f"{int(year) + int(end < start)}-{end}"
+            and window["method"] == "per-pixel median"
+        )
+        rows = s.rows(year) if aligned else {}
+        readings = {}
+        for key in ids:
+            readings[key] = {}
+            for metric in METRICS:
+                value = rows.get(key, {}).get(metric)
+                readings[key][metric] = (
+                    value
+                    if value and value["coverage"] >= config["min_season"]
+                    else None
+                )
+        history.append({"year": year, "readings": readings})
+    return {
+        "release": s.publication["release"],
+        "priority": {key: ranks.get(key) for key in ids},
+        "total": len(rankings),
+        "history": history,
+        "start": start,
+        "end": end,
+    }
+
+
 @router.get("/hotspots")
 def hotspots(s: S, period: PERIOD = "current", limit: LIMIT = 50, offset: OFFSET = 0):
     s.require(period)
@@ -352,8 +394,13 @@ def export(
     s: S,
     period: PERIOD = "current",
     format: Literal["csv", "geojson"] = "csv",
+    release: str | None = None,
     ids: Annotated[list[str] | None, Query(max_length=500)] = None,
 ):
+    if release and release != s.publication.get("release"):
+        raise HTTPException(
+            409, "Map data changed. Refresh the page before downloading."
+        )
     rows = s.rows(period)
     fields = []
     for key in ids or s.wards:
@@ -384,7 +431,9 @@ def export(
             ],
         }
     output = io.StringIO()
-    writer = csv.DictWriter(output, fieldnames=fields[0])
+    writer = csv.DictWriter(
+        output, fieldnames=list(dict.fromkeys(k for row in fields for k in row))
+    )
     writer.writeheader()
     for row in fields:
         writer.writerow(

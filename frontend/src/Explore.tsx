@@ -1,5 +1,5 @@
 import { Count, Timeline } from "./Motion";
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -10,23 +10,15 @@ import {
   Search,
   MapPin,
   Sprout,
-  ArrowUpRight,
   CalendarDays,
   Thermometer,
   Info,
-  GitCompareArrows,
 } from "lucide-react";
 import { Button } from "./components/ui/button";
 import CityMap from "./CityMap";
 import type { Publication, Ward } from "./WardCoverage";
-import { percent } from "./WardCoverage";
-import {
-  reading,
-  vegetation,
-  matches,
-  shortDate,
-  partial,
-} from "./wardMetrics";
+import { WardCards } from "./WardCards";
+import { reading, vegetation, matches, partial } from "./wardMetrics";
 
 function SearchBox({
   data,
@@ -211,18 +203,7 @@ function Priorities({
   );
 }
 
-function Details({
-  data,
-  ward,
-  period,
-  heat,
-}: {
-  data: Publication;
-  ward: Ward;
-  period: string;
-  heat: boolean;
-}) {
-  const [compare, setCompare] = useState("");
+function Drives({ data, ward }: { data: Publication; ward: Ward }) {
   const [drives, setDrives] = useState<
     { id: string; title: string; status: string }[] | null
   >();
@@ -243,80 +224,8 @@ function Details({
       });
     return () => ctrl.abort();
   }, [ward.id, data.base]);
-  const options = useMemo(
-    () =>
-      data.wards
-        .filter((w) => w !== ward)
-        .sort((a, b) => a.name.localeCompare(b.name))
-        .map((w) => (
-          <option value={w.id} key={w.id}>
-            {w.name} · {w.corporation}
-          </option>
-        )),
-    [data.wards, ward],
-  );
-  const second = data.wards.find((w) => w.id === compare);
-  const metric = heat ? ward.temperature : ward.ndvi;
   return (
     <>
-      <h1>{ward.name}</h1>
-      <p>
-        {ward.corporation} · Ward {ward.ward_no}{" "}
-        {partial(ward) && <b> · partial data</b>}
-      </p>
-      <label className="compare">
-        <GitCompareArrows size={18} /> Compare
-        <select value={compare} onChange={(e) => setCompare(e.target.value)}>
-          <option value="">City average</option>
-          {options}
-        </select>
-      </label>
-      <table>
-        <thead>
-          <tr>
-            <th>Ward</th>
-            <th>Heat</th>
-            <th>NDVI</th>
-          </tr>
-        </thead>
-        <tbody>
-          {[ward, second ?? data.municipality].map((w, i) => (
-            <tr key={i}>
-              <td>
-                {i && !second ? "City average" : w.name}
-                {i === 1 && partial(w) && " · partial data"}
-              </td>
-              <td>{reading(w, true)}</td>
-              <td>{reading(w, false)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p>Heat is ground surface temperature. NDVI measures greenness.</p>
-      {metric && (
-        <div className="notice">
-          {heat ? "Heat" : "NDVI"} coverage {percent(metric.coverage)}
-          {metric.recent != null && " · " + percent(metric.recent) + " recent"}
-          {metric.first && metric.last && (
-            <div>
-              Observed {shortDate(metric.first)} – {shortDate(metric.last)}
-            </div>
-          )}
-        </div>
-      )}
-      <a
-        className="back"
-        href={
-          data.base +
-          "/exports?period=" +
-          period +
-          "&ids=" +
-          encodeURIComponent(ward.id) +
-          (second ? "&ids=" + encodeURIComponent(second.id) : "")
-        }
-      >
-        Download CSV <ArrowUpRight size={16} />
-      </a>
       <h2>
         <Sprout />
         Planting drives
@@ -464,13 +373,10 @@ export function Explore({
             </button>
           )}
           {active ? (
-            <Details
-              key={active.id}
-              data={data}
-              ward={active}
-              period={period}
-              heat={heat}
-            />
+            <>
+              <WardCards data={data} ward={active} heat={heat} />
+              <Drives data={data} ward={active} />
+            </>
           ) : ranked ? (
             <Priorities data={data} pick={pick} />
           ) : (
