@@ -1,3 +1,4 @@
+import { useList, type Drive, statuses } from "./driveApi";
 import { Count, Timeline } from "./Motion";
 import { useState, useEffect, useCallback } from "react";
 import {
@@ -203,50 +204,6 @@ function Priorities({
   );
 }
 
-function Drives({ data, ward }: { data: Publication; ward: Ward }) {
-  const [drives, setDrives] = useState<
-    { id: string; title: string; status: string }[] | null
-  >();
-  useEffect(() => {
-    const ctrl = new AbortController();
-    fetch(data.base + "/drives?area_id=" + encodeURIComponent(ward.id), {
-      signal: ctrl.signal,
-    })
-      .then((r) => {
-        if (!r.ok) throw Error();
-        return r.json();
-      })
-      .then((d) => {
-        if (!ctrl.signal.aborted) setDrives(d);
-      })
-      .catch(() => {
-        if (!ctrl.signal.aborted) setDrives(null);
-      });
-    return () => ctrl.abort();
-  }, [ward.id, data.base]);
-  return (
-    <>
-      <h2>
-        <Sprout />
-        Planting drives
-      </h2>
-      {drives === undefined ? (
-        "Loading…"
-      ) : drives === null ? (
-        "Drive list unavailable"
-      ) : !drives.length ? (
-        <p>No approved drives here yet.</p>
-      ) : (
-        drives.map((d) => (
-          <p key={d.id}>
-            {d.title} · {d.status.replace("_", " ")}
-          </p>
-        ))
-      )}
-    </>
-  );
-}
-
 export function Explore({
   data,
   requestedPeriod,
@@ -264,8 +221,9 @@ export function Explore({
   setHeat: (v: boolean) => void;
   about: () => void;
   ranked: boolean;
-  navigate: (page: string) => void;
+  navigate: (page: string, area?: string, register?: boolean) => void;
 }) {
+  const reports = useList<Drive>(data.base + "/drives");
   const period = data.period;
   const [playbackSession, resetPlayback] = useState(0);
   const [id, select] = useState(() =>
@@ -273,6 +231,9 @@ export function Explore({
   );
   const [collapsed, collapse] = useState(false);
   const active = data.wards.find((w) => w.id === id);
+  const local = reports.items?.filter(
+    (d) => d.approved && d.area_id === active?.id,
+  );
   const pick = useCallback((ward: Ward) => {
     select(ward.id);
     collapse(false);
@@ -297,6 +258,8 @@ export function Explore({
     <div className="workspace">
       <section className="map-wrap">
         <CityMap
+          drives={reports.items}
+          openDrives={(area) => navigate("drives", area)}
           period={period}
           data={data}
           heat={heat}
@@ -375,7 +338,34 @@ export function Explore({
           {active ? (
             <>
               <WardCards data={data} ward={active} heat={heat} />
-              <Drives data={data} ward={active} />
+              <Button onClick={() => navigate("drives", active.id, true)}>
+                Register a drive here
+              </Button>
+              <h2 className="mt-5">
+                <Sprout />
+                Planting drives
+              </h2>
+              {reports.error ? (
+                <button onClick={reports.reload}>Reload drives</button>
+              ) : !local ? (
+                "Loading…"
+              ) : !local.length ? (
+                <p>No approved drives here yet.</p>
+              ) : (
+                <>
+                  {local.map((d) => (
+                    <p key={d.id}>
+                      {d.title} · {statuses[d.status]}
+                    </p>
+                  ))}
+                  <button
+                    className="back"
+                    onClick={() => navigate("drives", active.id)}
+                  >
+                    View ward drives <ArrowRight size={16} />
+                  </button>
+                </>
+              )}
             </>
           ) : ranked ? (
             <Priorities data={data} pick={pick} />

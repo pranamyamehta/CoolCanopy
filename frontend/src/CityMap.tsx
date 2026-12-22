@@ -23,7 +23,10 @@ import {
 } from "./wardMetrics";
 import type { FeatureCollection } from "geojson";
 
+import type { Drive } from "./driveApi";
 type Props = {
+  drives?: Drive[];
+  openDrives: (area: string) => void;
   data: Publication;
   period: string;
   heat: boolean;
@@ -32,6 +35,8 @@ type Props = {
   about: () => void;
 };
 export default function CityMap({
+  drives,
+  openDrives,
   data,
   heat,
   active,
@@ -93,6 +98,51 @@ export default function CityMap({
   useLayoutEffect(() => {
     draw.current?.({ data, heat, active, pick });
   }, [geo, reduced, data, heat, active, pick]);
+  // Drives are public at ward level only. Never infer a planting site.
+  const open = useRef(openDrives);
+  useLayoutEffect(() => {
+    open.current = openDrives;
+  }, [openDrives]);
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !geo || !drives?.length) return;
+    const names = new Map(data.wards.map((w) => [w.id, w.name]));
+    const counts = new Map<string, number>();
+    for (const d of drives)
+      if (d.approved) counts.set(d.area_id, (counts.get(d.area_id) ?? 0) + 1);
+    const markers = L.layerGroup().addTo(m);
+    for (const feature of geo.features.features) {
+      const id = feature.properties?.id;
+      const count = counts.get(id);
+      if (!count) continue;
+      const label =
+        count +
+        " approved " +
+        (count === 1 ? "drive" : "drives") +
+        " in " +
+        names.get(id) +
+        " (ward location)";
+      const badge = document.createElement("span");
+      badge.textContent = String(count);
+      const marker = L.marker(feature.properties?.anchor, {
+        icon: L.divIcon({
+          className: "drive-marker",
+          html: badge,
+          iconSize: [38, 34],
+          iconAnchor: [19, -6],
+        }),
+        title: label,
+        autoPanOnFocus: false,
+        zIndexOffset: 1000,
+      })
+        .on("click", () => open.current(id))
+        .addTo(markers);
+      marker.getElement()?.setAttribute("aria-label", label);
+    }
+    return () => {
+      markers.remove();
+    };
+  }, [geo, drives, reduced, data.wards]);
   return (
     <>
       <div ref={el} className="geo" aria-label="Interactive ward map" />
