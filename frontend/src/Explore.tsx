@@ -314,6 +314,7 @@ function Priorities({
 export function Explore({
   data,
   requestedPeriod,
+  refreshRelease,
   changePeriod,
   heat,
   setHeat,
@@ -323,6 +324,7 @@ export function Explore({
 }: {
   data: Publication;
   requestedPeriod: string;
+  refreshRelease: (signal: AbortSignal) => Promise<void>;
   changePeriod: (p: string) => void;
   heat: boolean;
   setHeat: (v: boolean) => void;
@@ -343,7 +345,7 @@ export function Explore({
   );
   const [point, setPoint] = useState<{ lat: number; lng: number }>();
   const pixelURL =
-    point && period === "current"
+    point && period === "current" && requestedPeriod === period
       ? data.base +
         "/observation?" +
         new URLSearchParams({
@@ -474,7 +476,17 @@ export function Explore({
           {active ? (
             <>
               {pixelURL && (
-                <PixelReading key={pixelURL} url={pixelURL} heat={heat} />
+                <PixelReading
+                  key={JSON.stringify([
+                    data.cityId,
+                    point?.lat,
+                    point?.lng,
+                    heat,
+                  ])}
+                  url={pixelURL}
+                  heat={heat}
+                  refreshRelease={refreshRelease}
+                />
               )}
               <WardCards data={data} ward={active} heat={heat} />
               <Button onClick={() => navigate("drives", active.id, true)}>

@@ -3,7 +3,14 @@ import { Explore } from "./Explore";
 import DrivesPage from "./DrivesPage";
 import type { Session } from "./driveApi";
 import Account from "./Account";
-import { useState, useEffect, useRef, lazy, Suspense } from "react";
+import {
+  useCallback,
+  useState,
+  useEffect,
+  useRef,
+  lazy,
+  Suspense,
+} from "react";
 import {
   Map as MapIcon,
   Sprout,
@@ -24,7 +31,10 @@ import { Button } from "./components/ui/button";
 const Insights = lazy(() => import("./Insights"));
 type City = { name: string; id: string; timezone: string };
 async function get(path: string, signal: AbortSignal) {
-  const response = await fetch("/api/v1/cities" + path, { signal });
+  const response = await fetch("/api/v1/cities" + path, {
+    signal,
+    cache: "no-store",
+  });
   if (!response.ok) throw Error("Request failed");
   return response.json();
 }
@@ -82,18 +92,17 @@ export default function App() {
   );
   const cache = useRef(new Map<string, Publication>());
   const info = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    async function load() {
-      if (!cache.current.size) setStatus("loading");
-      const list: City[] = await get("", signal);
-      if (signal.aborted) return;
-      setCities(list);
-      const id = list.find((c) => c.id === selected)?.id || list[0].id;
+  const loadPublication = useCallback(
+    async (
+      { id, name }: Pick<City, "id" | "name">,
+      signal: AbortSignal,
+      replacing?: string,
+    ) => {
       const base = "/" + encodeURIComponent(id);
       const result = await get(base + "/layers", signal);
       if (signal.aborted) return;
+      if (replacing && (!result.layers.length || result.release === replacing))
+        throw Error("No newer release available");
       if (!result.layers.length) {
         setStatus("empty");
         return;
@@ -105,7 +114,7 @@ export default function App() {
         return;
       }
       const key = JSON.stringify([id, result.release, period]);
-      const cached = cache.current.get(key);
+      const cached = !replacing && cache.current.get(key);
       if (cached) {
         setPublication({ ...cached, stale: result.stale });
         setStatus("ready");
@@ -148,19 +157,47 @@ export default function App() {
         municipality,
         hotspotIds,
         base: "/api/v1/cities" + base,
-        city: list.find((c) => c.id === id)!.name,
+        city: name,
       };
+      if (replacing) cache.current.clear();
       if (cache.current.size >= 10)
         cache.current.delete(cache.current.keys().next().value!);
       cache.current.set(key, snapshot);
       setPublication(snapshot);
       setStatus("ready");
+    },
+    [period],
+  );
+  const refreshRelease = useCallback(
+    async (signal: AbortSignal) => {
+      if (!publication || publication.period !== period)
+        throw Error("Period changed");
+      await loadPublication(
+        { id: publication.cityId, name: publication.city },
+        signal,
+        publication.release,
+      );
+    },
+    [publication, period, loadPublication],
+  );
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load() {
+      if (!cache.current.size) setStatus("loading");
+      const list: City[] = await get("", signal);
+      if (signal.aborted) return;
+      setCities(list);
+      await loadPublication(
+        list.find((c) => c.id === selected) ?? list[0],
+        signal,
+      );
     }
     load().catch(() => {
       if (!signal.aborted) setStatus("error");
     });
     return () => controller.abort();
-  }, [selected, attempt, period]);
+  }, [selected, attempt, loadPublication]);
   const city = cities.find((c) => c.id === selected) ?? cities[0];
   const title = {
     loading: "Checking map data…",
@@ -272,6 +309,7 @@ export default function App() {
             key={visit}
             data={publication}
             requestedPeriod={period}
+            refreshRelease={refreshRelease}
             heat={heat}
             setHeat={setHeat}
             changePeriod={setPeriod}

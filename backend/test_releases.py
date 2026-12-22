@@ -216,12 +216,21 @@ def check_observations(client, root, snapshot):
             if len(checked) == 2:
                 break
         assert 0 in checked
-    assert (
-        client.get(
-            root + "/observation", params={**params, "release": "old"}
-        ).status_code
-        == 409
-    )
+        # Even a valid measured point conflicts if the page has the old release.
+        prior = snapshot.publication.get("previous", {}).get("release", "old")
+        conflict = client.get(
+            root + "/observation", params={**params, "release": prior}
+        )
+        assert conflict.status_code == 409
+        assert "latest release" in conflict.json()["detail"]
+        # A current request outside the published grid has no measurement.
+        tiles = read(folder / "tiles.json")
+        outside = max(tile["bounds"][2] for tile in tiles) + 100
+        lon, lat = transform(snapshot.meta["crs"], "EPSG:4326", [outside], [y])
+        empty = client.get(
+            root + "/observation", params={**params, "lat": lat[0], "lon": lon[0]}
+        )
+        assert empty.status_code == 200 and empty.json() == {"observation": None}
     assert (
         client.get(root + "/observation", params={**params, "lat": 91}).status_code
         == 422
