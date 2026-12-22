@@ -12,8 +12,8 @@ Use the shared theme in [style.css](frontend/src/style.css) and the [Button comp
 
 ## Map and measurement rules
 
-Use the shared [measurement helpers](frontend/src/wardMetrics.ts). The legend spans the current period’s ward means. Green indicates cooler surfaces or higher greenness. The opposite extreme uses stripes. Read the numeric labels when comparing periods because the endpoints change. Dashed outlines and text identify partial coverage. A ward fill represents the whole ward average and cannot identify a particular street or planting site.
+Use the shared [measurement helpers](frontend/src/wardMetrics.ts). The legend spans the current period’s ward means. Heat runs from light yellow to dark red. Vegetation runs from pale yellow to deep green. The legend and ward fills use the same sequential ColorBrewer palettes. Dark outlines mark the hottest 10% including ties on the heat map. Read the numeric labels when comparing periods because the endpoints change. Dashed outlines and text identify partial coverage. A ward fill represents the whole ward average and cannot identify a particular street or planting site.
 
 Show current observation dates separately from publication time. Seasonal views use the published composite window. NDVI is a vegetation index. Avoid interpreting it as a percentage or inferring why a particular ward is hot from a single observation.
 
-Use the published priority order. Explain the equal weighting of heat and low greenness. Require a ground check and permission before planting. Home previews three hotspots and can expand to the full list. Use the API’s ordered ward IDs for the hottest 10% in each period. Round the count up and include all wards tied at the cutoff using unrounded measurements.
+Use the published priority order. Explain the equal weighting of heat and low greenness. Require a ground check and permission before planting. Home previews the hottest ward and can expand to the full list. Use the API’s ordered ward IDs for the hottest 10% in each period. Round the count up and include all wards tied at the cutoff using unrounded measurements.

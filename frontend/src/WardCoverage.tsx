@@ -90,7 +90,7 @@ export function WardCoverage({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 id="coverage" className="text-2xl font-extrabold tracking-tight">
-          Ward coverage
+          Data quality
         </h1>
         <select
           aria-label="Observation period"
@@ -100,7 +100,7 @@ export function WardCoverage({
         >
           {data.periods.map((p) => (
             <option key={p} value={p}>
-              {p === "current" ? "Current" : p + " season"}
+              {p === "current" ? "Latest" : p + " season"}
             </option>
           ))}
         </select>
@@ -142,7 +142,7 @@ export function WardCoverage({
         {wards.length} of {data.wards.length} wards
       </p>
       <ul
-        aria-label="Ward coverage"
+        aria-label="Data quality"
         tabIndex={0}
         className="mt-2 max-h-[48svh] overflow-y-auto divide-y divide-current/15 border-t border-current/15"
       >

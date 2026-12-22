@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { Plus, Minus, Scan, Info } from "lucide-react";
-import type { Publication, Ward } from "./WardCoverage";
+import { percent, type Publication, type Ward } from "./WardCoverage";
 import {
-  colors,
+  palette,
+  shortDate,
   range,
   reading,
   shade,
@@ -16,18 +17,31 @@ import type { FeatureCollection } from "geojson";
 
 type Props = {
   data: Publication;
+  period: string;
   heat: boolean;
   active?: Ward;
   pick: (w: Ward) => void;
   about: () => void;
 };
-export default function CityMap({ data, heat, active, pick, about }: Props) {
+export default function CityMap({
+  data,
+  heat,
+  active,
+  pick,
+  about,
+  period,
+}: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const reset = useRef(() => {});
   const [retry, setRetry] = useState(0);
   const [state, setState] = useState("loading");
   const bounds = range(data.wards, heat);
+  const metric = heat ? data.municipality.temperature : data.municipality.ndvi;
+  const latest = period === "current";
+  const first = latest ? metric?.first : data.window?.start;
+  const last = latest ? metric?.last : data.window?.end;
+
   const url = data.base + "/ward-map?version=" + data.boundary_version;
   const [geo, setGeo] = useState<FeatureCollection>();
   useEffect(() => {
@@ -64,6 +78,8 @@ export default function CityMap({ data, heat, active, pick, about }: Props) {
     const lookup = new Map(data.wards.map((w) => [w.id, w]));
     const limits = range(data.wards, heat);
     const anchors: { ward: Ward; pos: L.LatLng }[] = [];
+    const hotspots = new Set(data.hotspotIds);
+    const outlined: L.Polygon[] = [];
     let focus: L.Polygon | undefined;
     const group = L.geoJSON(geo, {
       onEachFeature: (feature, path) => {
@@ -71,13 +87,14 @@ export default function CityMap({ data, heat, active, pick, about }: Props) {
         if (!w) return;
         const p = path as L.Polygon;
         const chosen = active?.id === w.id;
-        const color = shade(w, heat, limits);
+        const hotspot = heat && hotspots.has(w.id);
+        if (hotspot) outlined.push(p);
         const style = {
-          color: chosen ? "#1b342f" : "#fffcf4",
-          weight: chosen ? 3 : 1,
-          opacity: 0.9,
-          fillColor: color === colors.at(-1) ? "url(#hot-stripes)" : color,
-          fillOpacity: 0.96,
+          color: hotspot ? "#211730" : chosen ? "#1256d2" : "#ffffff",
+          weight: chosen ? 3.5 : hotspot ? 2 : 0.9,
+          opacity: 1,
+          fillColor: shade(w, heat, limits),
+          fillOpacity: 1,
           dashArray: partial(w) ? "3 3" : "",
         };
         p.setStyle(style);
@@ -87,9 +104,12 @@ export default function CityMap({ data, heat, active, pick, about }: Props) {
           w.name +
           " · " +
           reading(w, heat) +
+          (hotspot ? " · hotspot" : "") +
           (partial(w) ? " · partial data" : "");
         p.bindTooltip(tip, { sticky: true, direction: "top" });
-        p.on("mouseover", () => p.setStyle({ weight: 2.5, color: "#233b33" }))
+        p.on("mouseover", () =>
+          p.setStyle({ weight: 2.5, color: hotspot ? "#211730" : "#1256d2" }),
+        )
           .on("mouseout", () => p.setStyle(style))
           .on("click", () => pick(w));
         anchors.push({ ward: w, pos: L.latLng(feature.properties.anchor) });
@@ -104,14 +124,25 @@ export default function CityMap({ data, heat, active, pick, about }: Props) {
       const small = m.getSize().x < 600;
       m.setMinZoom(1);
       m.fitBounds(all, {
-        paddingTopLeft: [small ? 6 : 38, small ? 58 : 80],
-        paddingBottomRight: [small ? 10 : 60, small ? 62 : 84],
+        paddingTopLeft: [
+          small ? 6 : 38,
+          window.matchMedia("(max-width:800px)").matches ? 58 : 82,
+        ],
+        paddingBottomRight: [small ? 10 : 60, small ? 118 : 124],
         animate: false,
       });
       m.setMinZoom(m.getZoom() - 1);
     };
     reset.current = fit;
     fit();
+    // Keep neighbouring fills from painting over hotspot edges.
+    outlined.forEach((p) => p.bringToFront());
+    group.eachLayer((layer) => {
+      const polygon = layer as L.Polygon;
+      polygon
+        .getElement()
+        ?.setAttribute("data-ward", polygon.feature?.properties.id);
+    });
     if (focus) {
       focus.bringToFront();
       m.fitBounds(focus.getBounds(), {
@@ -140,7 +171,7 @@ export default function CityMap({ data, heat, active, pick, about }: Props) {
           point.x < 72 ||
           point.x > size.x - 72 ||
           point.y < 110 ||
-          point.y > size.y - 70
+          point.y > size.y - 112
         )
           continue;
         if (
@@ -188,21 +219,11 @@ export default function CityMap({ data, heat, active, pick, about }: Props) {
   }, [geo, data, heat, active, pick]);
   return (
     <>
-      <svg width="0" height="0" className="absolute" aria-hidden="true">
-        <defs>
-          <pattern
-            id="hot-stripes"
-            width="6"
-            height="6"
-            patternUnits="userSpaceOnUse"
-            patternTransform="rotate(35)"
-          >
-            <rect width="6" height="6" fill={colors.at(-1)} />
-            <path d="M0 0V6" stroke="#fff" strokeWidth="2" opacity=".58" />
-          </pattern>
-        </defs>
-      </svg>
-      <div ref={el} className="geo" aria-label="Interactive ward map" />
+      <div
+        ref={el}
+        className={heat ? "geo heat-layer" : "geo"}
+        aria-label="Interactive ward map"
+      />
       {state !== "ready" && (
         <div className="map-state">
           {state === "loading" ? (
@@ -231,26 +252,41 @@ export default function CityMap({ data, heat, active, pick, about }: Props) {
         </button>
       </div>
       <button className="legend" onClick={about}>
-        <span>
-          {heat ? "Ground surface temperature" : "Vegetation index (NDVI)"}{" "}
-          <Info size={15} />
-        </span>
-        <i
-          style={{
-            background:
-              "linear-gradient(90deg," +
-              (heat ? colors : [...colors].reverse()).join(",") +
-              ")",
-          }}
-        />
-        <small>
-          {bounds.map((n, i) => (
-            <span key={i}>
-              {n.toFixed(heat ? 1 : 2)}
+        <span className="scale-block">
+          <span>
+            {heat ? "Ground surface temperature" : "Vegetation index (NDVI)"}{" "}
+            <Info size={15} />
+          </span>
+          <i
+            style={{
+              background:
+                "linear-gradient(90deg," + palette(heat).join(",") + ")",
+            }}
+          />
+          <small>
+            <span>
+              {bounds[0].toFixed(heat ? 1 : 2)}
               {heat ? "°C" : ""}
             </span>
-          ))}
-        </small>
+            {heat && <span className="outline-key">Hottest 10% outlined</span>}
+            <span>
+              {bounds[1].toFixed(heat ? 1 : 2)}
+              {heat ? "°C" : ""}
+            </span>
+          </small>
+        </span>
+        <span className="dates">
+          {first && last && (
+            <span>
+              {latest ? "Observed" : "Season"} {shortDate(first)} –{" "}
+              {shortDate(last)}
+            </span>
+          )}
+          <span>
+            Updated {shortDate(data.last_updated)} ·{" "}
+            {percent(metric?.coverage ?? null)} coverage
+          </span>
+        </span>
       </button>
     </>
   );

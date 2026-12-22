@@ -129,7 +129,13 @@ it("flags either metric below 90% and distinguishes recent and seasonal gaps", a
 });
 
 it("uses published averages, resolves a verified alias and shows the hottest 10% including ties", async () => {
-  const metric = { mean: 30, coverage: 1, recent: 1 };
+  const metric = {
+    mean: 30,
+    coverage: 1,
+    recent: 1,
+    first: "2025-11-01",
+    last: "2025-12-20",
+  };
   const ward = {
     id: "a",
     name: "A",
@@ -164,7 +170,19 @@ it("uses published averages, resolves a verified alias and shows the hottest 10%
   );
   render(<App />);
   await screen.findByText("30.0°C");
-  expect(screen.getByText(/Hottest 10% of wards/)).toBeTruthy();
+  expect(screen.getByText("Latest")).toBeTruthy();
+  expect(screen.getByText("Data quality")).toBeTruthy();
+  const legend = screen.getByRole("button", {
+    name: /Ground surface temperature/,
+  });
+  expect(legend.textContent).toContain("Observed 1 Nov 2025 – 20 Dec 2025");
+  expect(legend.textContent).toContain("Updated 1 Jan 2026");
+  const toggle = screen.getByRole("button", { name: /Hottest 10% of wards/ });
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(screen.getByText(/tied at the cutoff/)).toBeTruthy();
   await screen.findByText(/Map unavailable/);
   const input = screen.getByLabelText("Search areas");

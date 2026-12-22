@@ -87,12 +87,11 @@ dialog {
 .toolbar,
 .switch,
 .period,
-.legend > span,
+.scale-block > span,
 .subhead,
 .back,
 .scroll-panel h2,
 .scroll-panel h1,
-.meta,
 .compare {
   display: flex;
   align-items: center;
@@ -289,14 +288,43 @@ aside {
   font-size: 16px;
   letter-spacing: -0.35px;
 }
-.subhead > svg {
+.hotspot-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
+  font-weight: 800;
+  letter-spacing: -0.45px;
+}
+.hotspot-toggle svg:first-child {
   color: var(--warm);
   fill: var(--peach);
-  width: 20px;
 }
-.subhead button {
+.hotspot-toggle span {
+  background: var(--peach);
+  color: var(--warm);
+  font-size: 12px;
+  padding: 2px 7px;
+  border-radius: 12px;
+}
+.hotspot-toggle svg:last-child {
+  margin-left: auto;
+  transition: transform 0.18s;
+}
+.hotspot-toggle[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.subhead button + button {
   color: var(--sub);
-  padding: 5px;
+  padding: 7px;
+}
+#hotspot-list {
+  max-height: clamp(88px, calc(100dvh - 640px), 198px);
+  overflow: auto;
+  scrollbar-width: thin;
+  padding-right: 5px;
 }
 .ward-rows button {
   display: flex;
@@ -366,13 +394,6 @@ aside {
 }
 .action svg {
   transition: transform 0.25s;
-}
-.meta {
-  color: var(--sub);
-  font-size: 11px;
-  text-align: left;
-  margin-top: 20px;
-  line-height: 1.6;
 }
 .back,
 summary {
@@ -540,18 +561,55 @@ th {
 }
 .legend {
   position: absolute;
-  bottom: 23px;
-  left: 24px;
-  width: 275px;
-  padding: 13px 17px;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 12px 16px;
   text-align: left;
-  font-weight: 750;
   font-size: 13px;
+  font-weight: 750;
 }
-.legend span,
-.legend small {
+.legend:active {
+  transform: translateX(-50%);
+}
+.scale-block {
+  min-width: 224px;
+}
+.scale-block span,
+.scale-block small {
   display: flex;
   justify-content: space-between;
+}
+.dates {
+  border-left: 1px solid var(--line);
+  padding-left: 16px;
+  color: var(--sub);
+  font-size: 11px;
+  line-height: 1.65;
+  font-weight: 600;
+}
+.dates span {
+  display: block;
+}
+.scale-block .outline-key {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink);
+  font-weight: 750;
+}
+.outline-key:before {
+  content: "";
+  width: 13px;
+  height: 10px;
+  border-radius: 3px;
+  background: #fd8d3c;
+  border: 2px solid #211730;
 }
 .legend i {
   display: block;
@@ -613,22 +671,29 @@ th {
 .map-tag b {
   color: var(--accent);
 }
+.heat-layer .map-tag b {
+  color: var(--warm);
+}
+.heat-layer {
+  --tag: #5a1128;
+  --tag-value: #ffdfa0;
+}
 .featured {
-  background: #18372b;
+  background: var(--tag, #18372b);
   color: white;
   font-size: 13px;
   padding: 9px 12px;
 }
 .featured:before {
-  border-top-color: #18372b;
+  border-top-color: var(--tag, #18372b);
 }
 .featured:after {
   background: #f15c2d;
   border-color: white;
   box-shadow: 0 0 0 6px #fff6;
 }
-.featured b {
-  color: #ffbe83;
+.geo .map-tag.featured b {
+  color: var(--tag-value, #a5e9be);
 }
 @keyframes appear {
   from {
@@ -810,18 +875,6 @@ th {
     width: 34px;
     height: 36px;
   }
-  .legend {
-    bottom: 19px;
-    left: 10px;
-    padding: 6px 9px;
-    width: 202px;
-    font-size: 10px;
-    border-radius: 9px;
-  }
-  .legend i {
-    margin: 4px 0 1px;
-    height: 5px;
-  }
   .credit {
     font-size: 9px;
     bottom: 4px;
@@ -889,7 +942,92 @@ th {
   .scroll-panel h2 {
     margin-bottom: 4px;
   }
-  .meta {
-    margin-top: 13px;
+}
+
+@media (max-width: 900px) {
+  .legend {
+    bottom: 21px;
+    display: block;
+    padding: 7px 12px;
+    width: min(94%, 350px);
+    border-radius: 12px;
+    font-size: 11px;
+  }
+  .scale-block {
+    display: block;
+    min-width: 0;
+  }
+  .legend i {
+    height: 6px;
+    margin: 3px 0 1px;
+  }
+  .dates {
+    display: block;
+    border: 0;
+    padding: 0;
+    font-size: 10px;
+    line-height: 1.45;
+  }
+  .scale-block small {
+    font-size: 10px;
+    margin-block: 2px;
+  }
+  .outline-key:before {
+    width: 10px;
+    height: 8px;
+  }
+  .subhead {
+    font-size: 15px;
+  }
+}
+@media (max-width: 800px) {
+  #hotspot-list {
+    max-height: 140px;
+  }
+  .scroll-panel {
+    padding-bottom: 12px;
+  }
+  .subhead {
+    margin: 10px 0 0;
+  }
+  .why,
+  .action {
+    margin-top: 8px;
+    padding-top: 9px;
+  }
+  .scene {
+    height: 102px;
+  }
+  .scroll-panel h1 {
+    margin-bottom: 10px;
+    font-size: 24px;
+  }
+}
+
+@media (min-width: 801px) and (max-height: 749px) {
+  .scroll-panel {
+    padding-block: 12px;
+  }
+  .scroll-panel h1 {
+    margin-bottom: 10px;
+    font-size: 24px;
+  }
+  .scene {
+    height: 98px;
+  }
+  .lookup {
+    margin-top: 12px;
+    height: 42px;
+  }
+  .subhead {
+    margin: 9px 0 2px;
+  }
+  .why,
+  .action {
+    margin-top: 8px;
+    padding-top: 8px;
+  }
+  .action > button {
+    margin-top: 10px;
   }
 }

@@ -11,7 +11,6 @@ import {
   Sprout,
   ArrowUpRight,
   CalendarDays,
-  Satellite,
   Thermometer,
   Info,
   GitCompareArrows,
@@ -20,7 +19,13 @@ import { Button } from "./components/ui/button";
 import CityMap from "./CityMap";
 import type { Publication, Ward } from "./WardCoverage";
 import { percent } from "./WardCoverage";
-import { reading, vegetation, matches, shortDate, partial } from "./wardMetrics";
+import {
+  reading,
+  vegetation,
+  matches,
+  shortDate,
+  partial,
+} from "./wardMetrics";
 
 function SearchBox({
   data,
@@ -359,18 +364,11 @@ export function Explore({
   const top = hottest[0];
   const index = top && vegetation(top);
   const avg = vegetation(city);
-  const observation = heat ? city.temperature : city.ndvi;
-  const isNow = period === "current";
-  const dates =
-    isNow && observation?.first && observation.last
-      ? [observation.first, observation.last]
-      : data.window
-        ? [data.window.start, data.window.end]
-        : null;
   return (
     <div className="workspace">
       <section className="map-wrap">
         <CityMap
+          period={period}
           data={data}
           heat={heat}
           active={active}
@@ -398,7 +396,7 @@ export function Explore({
               >
                 {data.periods.map((p) => (
                   <option key={p} value={p}>
-                    {p === "current" ? "Current" : p}
+                    {p === "current" ? "Latest" : p}
                   </option>
                 ))}
               </select>
@@ -449,27 +447,24 @@ export function Explore({
                 <span>Ground surface temperature</span>
               </div>
               <div className="subhead">
-                <Flame />
-                Hottest 10% of wards
+                <button
+                  className="hotspot-toggle"
+                  aria-controls="hotspot-list"
+                  aria-expanded={expanded}
+                  onClick={() => setExpanded(!expanded)}
+                >
+                  <Flame size={19} /> Hottest 10% of wards
+                  <span>{hottest.length}</span>
+                  <ChevronDown size={18} />
+                </button>
                 <button aria-label="How hotspots work" onClick={about}>
                   <Info size={16} />
                 </button>
               </div>
-              <WardRows
-                rows={expanded ? hottest : hottest.slice(0, 3)}
-                pick={pick}
-              />
-              {hottest.length > 3 && (
-                <button
-                  className="text-sm font-bold text-[var(--accent)] py-1"
-                  aria-expanded={expanded}
-                  onClick={() => setExpanded(!expanded)}
-                >
-                  {expanded
-                    ? "Show fewer"
-                    : `Show all ${hottest.length} hotspots`}
-                </button>
-              )}
+              <div id="hotspot-list" hidden={!expanded}>
+                <WardRows rows={hottest} pick={pick} />
+              </div>
+              {!expanded && top && <WardRows rows={[top]} pick={pick} />}
               <section className="why">
                 <h2>
                   <Leaf />
@@ -497,20 +492,6 @@ export function Explore({
               </section>
             </>
           )}
-          <button className="meta" onClick={about}>
-            <Satellite size={17} />
-            <span>
-              {dates && (
-                <>
-                  {isNow ? "Observed" : "Season"} {shortDate(dates[0])} –{" "}
-                  {shortDate(dates[1])}
-                  <br />
-                </>
-              )}
-              Updated {shortDate(data.last_updated)} ·{" "}
-              {percent(observation?.coverage ?? null)} coverage
-            </span>
-          </button>
         </div>
       </aside>
     </div>
