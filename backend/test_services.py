@@ -257,3 +257,17 @@ def test_hotspot_cutoff(values, expected):
     }
     rows[None] = {"id": None, "temperature": {"mean": 100}}
     assert [row["id"] for row in hottest_wards(rows)] == expected
+
+
+def test_private_errors_are_not_cached_or_echoed(api):
+    client, root = api
+    for path in ("/me/drives", "/admin/drives"):
+        response = client.get(root + path)
+        assert response.status_code == 401
+        assert "no-store" in response.headers["Cache-Control"]
+        assert response.headers["X-Content-Type-Options"] == "nosniff"
+    client.app.dependency_overrides[auth.identify] = lambda: auth.User("owner", False)
+    response = client.post(root + "/drives", json={"footprint": "private input"})
+    assert response.status_code == 422
+    assert "private input" not in response.text
+    assert "no-store" in response.headers["Cache-Control"]

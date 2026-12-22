@@ -45,6 +45,21 @@ jobs:
       - run: |
           uv sync --locked --group pipeline
           uv run --locked --group pipeline python -m pytest backend pipeline
+      - name: Stage last publication for rotation
+        if: success() && !inputs.audit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh auth setup-git
+          git init -b map-data data
+          cd data
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          remote=$(git ls-remote origin refs/heads/map-data)
+          if [[ -n "$remote" ]]; then
+            git fetch --depth=1 origin refs/heads/map-data
+            git restore --source=FETCH_HEAD --worktree -- latest.json releases
+            echo "MAP_HEAD=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_ENV"
+          fi
       - name: Generate and verify
         env:
           EE_SERVICE_ACCOUNT_JSON: ${{ secrets.EE_SERVICE_ACCOUNT_JSON }}
@@ -84,17 +99,15 @@ jobs:
             echo "::error::No map published. The pipeline did not create data/latest.json."
             exit 1
           fi
-          git init -b map-data data
           cd data
-          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
-          gh auth setup-git
-          if [[ -n "$(git ls-remote origin refs/heads/map-data)" ]]; then
-            git fetch --depth=1 origin refs/heads/map-data
-            git reset --mixed FETCH_HEAD
+          if [[ -n "${MAP_HEAD:-}" ]] && git show "$MAP_HEAD:latest.json" | cmp -s - latest.json; then
+            echo "::error::No new release pointer. Keeping the published snapshots."
+            exit 1
           fi
-          git add -A
+          git add latest.json releases
           git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Validated Landsat release $GITHUB_RUN_ID"
-          git push origin HEAD:refs/heads/map-data
+          # Keep a single parentless commit. Reject any concurrent publication.
+          git push --force-with-lease="refs/heads/map-data:${MAP_HEAD:-}" origin HEAD:refs/heads/map-data
       - name: Confirm publication outcome
         if: always()
         env:

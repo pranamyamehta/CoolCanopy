@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from shapely.geometry import shape
 
-from .raster import render
+from .raster import observation, render
 
 PERIOD = Annotated[str, Query(pattern=r"^(current|[0-9]{4})$")]
 LIMIT = Annotated[int, Query(ge=1, le=3690)]
@@ -37,7 +37,8 @@ def boundaries(folder, city):
 
 
 class Snapshot:
-    def __init__(self, config: Path, data: Path, city: str):
+    def __init__(self, config: Path, data: Path, city: str, pointer=None):
+        self.config, self.data = config, data
         self.city = city
         self.settings, self.wards = boundaries(config, city)
         self.folder = None
@@ -45,7 +46,8 @@ class Snapshot:
         self.meta = {}
         if not (data / "latest.json").is_file():
             return
-        pointer = read(data / "latest.json")
+        if pointer is None:
+            pointer = read(data / "latest.json")
         folder = data / "releases" / pointer["release"] / city
         if not (folder / "metadata.json").is_file():
             return
@@ -65,6 +67,15 @@ class Snapshot:
             or datetime.now(UTC) - datetime.fromisoformat(pointer["last_updated"])
             > timedelta(days=8),
         }
+
+    def previous(self):
+        if "previous" not in self.publication:
+            raise HTTPException(404, "No previous release is available")
+        prior = Snapshot(
+            self.config, self.data, self.city, self.publication["previous"]
+        )
+        prior.require()
+        return prior
 
     def require(self, period="current"):
         if not self.folder:
@@ -120,6 +131,20 @@ def layers(s: S):
         "units": {"temperature": "ground surface temperature (°C)", "ndvi": "unitless"},
         "legend": {"temperature": [15, 55], "ndvi": [-1, 1], "age": "days at cutoff"},
     }
+
+
+@router.get("/observation")
+def point_observation(
+    s: S,
+    release: str,
+    metric: Literal["temperature", "ndvi"],
+    lat: Annotated[float, Query(ge=-85.051129, le=85.051129)],
+    lon: Annotated[float, Query(ge=-180, le=180)],
+):
+    folder = s.require()
+    if release != s.publication["release"]:
+        raise HTTPException(409, "Reload for the latest observations")
+    return {"observation": observation(folder, s.meta, lon, lat, metric)}
 
 
 @router.get("/layers/{layer}/tiles/{z}/{x}/{y}")
@@ -291,6 +316,58 @@ def seasonal_value(rows, key, metric, minimum):
     return None
 
 
+def ward_deltas(before, after):
+    old_hot, new_hot = [
+        {row["id"] for row in hottest_wards(rows)} for rows in (before, after)
+    ]
+    entered, left = new_hot - old_hot, old_hot - new_hot
+    result = []
+    for key, row in after.items():
+        if key is None:
+            continue
+        old = before[key]
+        result.append(
+            {
+                "id": key,
+                "name": row["name"],
+                "partial": any(
+                    r[m]["coverage"] < 0.9 for m in METRICS for r in (old, row)
+                ),
+                "movement": "Entered"
+                if key in entered
+                else "Left"
+                if key in left
+                else None,
+                **{m: row[m]["mean"] - old[m]["mean"] for m in METRICS},
+            }
+        )
+    return sorted(result, key=lambda r: (r["movement"] or "Unchanged", r["name"]))
+
+
+def since_update(s):
+    def stamp(snapshot):
+        p = snapshot.publication
+        return {
+            "release": p["release"],
+            "checked": p["last_updated"],
+            "newest": p["images"][s.city]["newest"],
+        }
+
+    if "previous" not in s.publication:
+        return None
+    prior = s.previous()
+    same = (
+        prior.publication["images"][s.city]["identity"]
+        == s.publication["images"][s.city]["identity"]
+    )
+    return {
+        "current": stamp(s),
+        "previous": stamp(prior),
+        "same": same,
+        "wards": [] if same else ward_deltas(prior.rows("current"), s.rows("current")),
+    }
+
+
 @router.get("/insights")
 def insights(s: S):
     """Compare ward IDs on the same boundaries within a single release."""
@@ -331,6 +408,7 @@ def insights(s: S):
         "start": config["season_start"],
         "end": config["season_end"],
         "trend": trend,
+        "update": since_update(s),
         "total": len(s.wards),
         "changes": sorted(changes, key=lambda item: item["change"]),
     }
@@ -452,15 +530,20 @@ def export(
     s: S,
     period: PERIOD = "current",
     format: Literal["csv", "geojson"] = "csv",
+    previous: bool = False,
     release: str | None = None,
     ids: Annotated[list[str] | None, Query(max_length=500)] = None,
 ):
+    if previous:
+        s = s.previous()
     if release and release != s.publication.get("release"):
         raise HTTPException(
             409, "Map data changed. Refresh the page before downloading."
         )
     rows = s.rows(period)
     fields = []
+    window = s.window(period) or {}
+    source = s.settings["wards"]
     for key in ids or s.wards:
         a = s.area(key, rows)
         flat = {
@@ -468,7 +551,29 @@ def export(
             "name": a["name"],
             "period": period,
             "release": s.publication.get("release"),
-            "boundary_source": s.settings["wards"]["url"],
+            "updated": s.publication.get("last_updated"),
+            "newest_image": s.publication.get("images", {})
+            .get(s.city, {})
+            .get("newest")
+            if period == "current"
+            else None,
+            "cutoff": s.meta.get("cutoff"),
+            "window_start": window.get("start"),
+            "window_end": window.get("end"),
+            "method": window.get("method"),
+            "temperature_unit": "ground surface temperature (°C)",
+            "ndvi_unit": "unitless vegetation index",
+            "boundary_publisher": source["publisher"],
+            "boundary_vintage": source["vintage"],
+            "boundary_retrieved": source["retrieved"],
+            "boundary_version": source["sha256"],
+            "boundary_source": source["url"],
+            "processing_version": s.meta.get("version"),
+            "pixel_metres": s.meta.get("pixel_metres"),
+            "satellite_retrieved": s.meta.get("retrieved"),
+            "satellite_licences": "; ".join(
+                x["licence"] for x in s.meta.get("sources", [])
+            ),
             "licence": s.settings["wards"]["licence"],
             "satellite_sources": " ".join(x["url"] for x in s.meta.get("sources", [])),
         }
@@ -508,5 +613,9 @@ def export(
     return Response(
         output.getvalue(),
         media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=areas.csv"},
+        headers={
+            "Content-Disposition": "attachment; filename=previous.csv"
+            if previous
+            else "attachment; filename=areas.csv"
+        },
     )

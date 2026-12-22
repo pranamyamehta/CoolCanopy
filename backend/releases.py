@@ -16,6 +16,7 @@ from time import time
 from filelock import FileLock
 
 from .maps import METRICS, boundaries, read
+from .raster import imagery_id
 
 log = logging.getLogger(__name__)
 
@@ -75,6 +76,7 @@ def validate(root, config, cities, pointer):
         or not datetime.fromisoformat(pointer["last_updated"]).tzinfo
     ):
         raise ValueError("Invalid release pointer")
+    images = {}
     for city in cities:
         folder = root / "releases" / pointer["release"] / city
         settings, wards = boundaries(config, city)
@@ -107,6 +109,11 @@ def validate(root, config, cities, pointer):
             first, actual = check_period(
                 folder / period, wards, settings, period == "current"
             )
+            method = read(folder / period / "metadata.json")["method"]
+            if method != (
+                "latest clear" if period == "current" else "per-pixel median"
+            ):
+                raise ValueError("Incompatible observation method")
             if actual != last or (
                 period != "current" and first.isoformat() != f"{period}-{start}"
             ):
@@ -117,6 +124,35 @@ def validate(root, config, cities, pointer):
         if not isinstance(read(folder / "sites.json")["rankings"], list):
             raise TypeError("Invalid site rankings")
 
+        current = folder / "current"
+        images[city] = {
+            "newest": max(
+                row[m]["last"] for row in read(current / "areas.json") for m in METRICS
+            ),
+            "identity": imagery_id(current, read(current / "tiles.json")),
+        }
+    if "images" in pointer and pointer["images"] != images:
+        raise ValueError("Release imagery does not match manifest")
+    pointer["images"] = images
+
+
+def validate_pair(root, config, cities, pointer):
+    validate(root, config, cities, pointer)
+    if "previous" in pointer:
+        prior = pointer["previous"]
+        if (
+            "previous" in prior
+            or prior["release"] == pointer["release"]
+            or datetime.fromisoformat(prior["last_updated"])
+            >= datetime.fromisoformat(pointer["last_updated"])
+        ):
+            raise ValueError("Invalid previous release")
+        validate(root, config, cities, prior)
+
+
+def pair(pointer):
+    return [pointer, pointer["previous"]] if "previous" in pointer else [pointer]
+
 
 def install(root, config, cities, source):
     marker = root / "latest.json"
@@ -124,7 +160,8 @@ def install(root, config, cities, source):
     head = git("ls-remote", "--exit-code", source, "refs/heads/map-data").split()[0]
     if (
         previous.get("commit") == head
-        and (root / "releases" / previous["release"]).is_dir()
+        and "images" in previous
+        and all((root / "releases" / p["release"]).is_dir() for p in pair(previous))
     ):
         return
     with TemporaryDirectory(dir=root) as temp:
@@ -144,31 +181,37 @@ def install(root, config, cities, source):
         ):
             raise ValueError("Release changed during download or contains a symlink")
         pointer = read(stage / "latest.json")
-        validate(stage, config, cities, pointer)
+        validate_pair(stage, config, cities, pointer)
         release = pointer["release"]
         if previous and datetime.fromisoformat(
             previous["last_updated"]
         ) > datetime.fromisoformat(pointer["last_updated"]):
             raise ValueError("Refusing older snapshot")
-        target = root / "releases" / release
-        target.parent.mkdir(exist_ok=True)
-        if not target.exists():
-            (stage / "releases" / release).rename(target)
-        else:
-            # A failed upstream run may change only failure.json.
-            validate(root, config, cities, pointer)
+        retained = {p["release"] for p in pair(pointer)}
+        for entry in pair(pointer):
+            target = root / "releases" / entry["release"]
+            target.parent.mkdir(exist_ok=True)
+            if not target.exists():
+                (stage / "releases" / entry["release"]).rename(target)
+            else:
+                validate(root, config, cities, entry)
+                (target / ".retired").unlink(missing_ok=True)
         pointer.update(commit=head, upstream_failed=(stage / "failure.json").exists())
         pending = Path(temp) / "latest.json"
         pending.write_text(json.dumps(pointer), encoding="utf8")
         pending.replace(marker)
         log.info("Loaded map release %s", release)
     # Only retire downloads managed here, allowing ongoing readers a grace period.
-    if previous.get("commit") and previous["release"] != release:
-        old = root / "releases" / previous["release"]
-        if old.is_dir():
-            (old / ".retired").touch()
+    if previous.get("commit"):
+        for entry in pair(previous):
+            old = root / "releases" / entry["release"]
+            if old.is_dir() and old.name not in retained:
+                (old / ".retired").touch()
     for retired in (root / "releases").glob("*/.retired"):
-        if retired.parent != target and retired.stat().st_mtime < time() - 86400:
+        if (
+            retired.parent.name not in retained
+            and retired.stat().st_mtime < time() - 86400
+        ):
             shutil.rmtree(retired.parent)
 
 

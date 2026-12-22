@@ -25,8 +25,19 @@ async function loadGoogle() {
     await new Promise<void>((resolve, reject) => {
       const script = document.createElement("script");
       script.src = "https://accounts.google.com/gsi/client";
-      script.onload = () => resolve();
-      script.onerror = reject;
+      const timer = window.setTimeout(() => {
+        script.remove();
+        reject(new Error("Sign-in timed out"));
+      }, 15000);
+      script.onload = () => {
+        window.clearTimeout(timer);
+        resolve();
+      };
+      script.onerror = () => {
+        window.clearTimeout(timer);
+        script.remove();
+        reject(new Error("Sign-in unavailable"));
+      };
       document.head.appendChild(script);
     });
   }
@@ -75,7 +86,13 @@ export default function Account({
     if (credential) return;
     setMessage("Loading sign-in…");
     try {
-      const { client_id } = await (await fetch("/api/v1/auth/config")).json();
+      const response = await fetch("/api/v1/auth/config", {
+        cache: "no-store",
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) throw Error();
+      const { client_id } = await response.json();
+      if (id !== attempt.current) return;
       if (!client_id) {
         setMessage("Google sign-in is unavailable.");
         return;
@@ -138,6 +155,9 @@ export default function Account({
         )}
         <div ref={mount} />
         {message && <p aria-live="polite">{message}</p>}
+        {!credential && message.startsWith("Couldn’t load") && (
+          <Button onClick={open}>Retry sign-in</Button>
+        )}
         {credential && (
           <Button
             onClick={() => {

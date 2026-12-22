@@ -192,3 +192,25 @@ it("uses published averages, resolves a verified alias and shows the hottest 10%
   expect(location.search).toContain("ward=a");
   expect(screen.getByRole("combobox", { name: "Compare" })).toBeTruthy();
 });
+
+it("lets people retry Google configuration without closing the dialog", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(cities))
+    .mockResolvedValueOnce(Response.json({ layers: [] }))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ client_id: null }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<App />);
+  const dialog = screen.getByLabelText("Account", {
+    selector: "dialog",
+  }) as HTMLDialogElement;
+  dialog.showModal = () => {
+    dialog.open = true;
+  };
+  await screen.findByText("No temperature data yet");
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  fireEvent.click(await screen.findByText("Retry sign-in"));
+  await screen.findByText("Google sign-in is unavailable.");
+  expect(fetcher).toHaveBeenCalledTimes(4);
+});

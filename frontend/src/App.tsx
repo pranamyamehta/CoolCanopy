@@ -54,9 +54,10 @@ export default function App() {
   function navigate(view: string, area = "", start = false) {
     setRegister(start);
     setDriveArea(area);
-    if (view === "drives") window.scrollTo(0, 0);
+    window.scrollTo(0, 0);
     const u = new URL(location.href);
-    u.searchParams.delete("ward");
+    for (const key of ["ward", "compare", "area", "status", "from", "to"])
+      u.searchParams.delete(key);
     history.replaceState(null, "", u);
     if (view === "plant") setPeriod("current");
     setPage(view);
@@ -97,6 +98,8 @@ export default function App() {
         setStatus("empty");
         return;
       }
+      if (!result.periods?.includes("current"))
+        throw Error("Missing latest data");
       if (!result.periods.includes(period)) {
         setPeriod("current");
         return;
@@ -122,7 +125,11 @@ export default function App() {
           signal,
         );
         if (signal.aborted) return;
-        if (page.release !== result.release || !page.items.length)
+        if (
+          page.release !== result.release ||
+          !page.items.length ||
+          (page.period && page.period !== period)
+        )
           throw Error("Incomplete release");
         windowDates = page.window;
         municipality = page.municipality;
@@ -130,6 +137,8 @@ export default function App() {
         wards.push(...page.items);
         if (wards.length >= page.total) break;
       }
+      if (new Set(wards.map((w) => w.id)).size !== wards.length)
+        throw Error("Duplicate wards");
       const snapshot: Publication = {
         ...result,
         period,
@@ -198,6 +207,7 @@ export default function App() {
                 onChange={(e) => {
                   navigate("home");
                   cache.current.clear();
+                  setPublication(null);
                   setStatus("loading");
                   setSelected(e.target.value);
                   setPeriod("current");
@@ -309,12 +319,11 @@ export default function App() {
               {status !== "loading" && (
                 <img src="/grove.svg" className="w-56 mx-auto mb-4" alt="" />
               )}
-              <h1
-                role="status"
-                className="text-2xl sm:text-3xl font-extrabold tracking-tight"
-              >
-                {title}
-              </h1>
+              <div role="status">
+                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+                  {title}
+                </h1>
+              </div>
               {status === "empty" && (
                 <p className="mt-2">
                   {heat ? "Ground surface temperature" : "Green cover"} will
@@ -324,7 +333,13 @@ export default function App() {
                 </p>
               )}
               {status !== "loading" && (
-                <Button className="mt-6" onClick={() => retry(attempt + 1)}>
+                <Button
+                  className="mt-6"
+                  onClick={() => {
+                    setStatus("loading");
+                    retry(attempt + 1);
+                  }}
+                >
                   <RefreshCw />
                   {status === "error" ? "Try again" : "Check for updates"}
                 </Button>
@@ -373,7 +388,7 @@ export default function App() {
               outlines on the heat map mark hotspots. Dashed edges mean partial
               data.{" "}
               {publication?.period === "current"
-                ? "Gaps in the last 90 days use valid observations up to a year old."
+                ? "Gaps in the last 90 days use valid observations up to a year old. Use the clock to show older pixels. Tap a ward on the map for the pixel date."
                 : "Each season uses the median at each pixel."}
             </p>
           </>

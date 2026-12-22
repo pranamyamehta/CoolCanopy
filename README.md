@@ -91,6 +91,10 @@ Use period=current or a listed year for measurements and limit and offset for pa
 
 ### Automatic map updates and deployment
 
+**Insights → Since last update** compares the last two successful publications. Each shows when it was checked (UTC) and the newest Landsat image used. Search by ward or filter for wards that entered or left the hottest 10%, including ties. Changes are latest minus previous in ground surface temperature (°C) and green cover (unitless NDVI). Partial data means either metric in either release had less than 90% coverage. These rolling snapshots can mix observation dates and do not measure a planting effect.
+
+Use **Previous release CSV** to download all previous ward measurements without signing in. The first publication has no comparison. Identical imagery shows a message and keeps the download available. See [retention and workflow permissions](LANDSAT.md#two-release-retention).
+
 The local and hosted FastAPI app use the same startup process. The first launch fetches the public map-data branch from [the configured repository](config/map-source.json). Every 15 minutes the service checks for a new commit. It validates city boundaries, periods, coverage, measurement dates, ward rankings and tile checksums before switching the release pointer. A failed sync leaves the prior data and update time intact, marks the data stale and retries in one minute. An upstream failure marker also marks the retained release stale. A cached startup serves immediately while checking for changes.
 
 1. Install Git, Python 3.11+ and uv on the backend host. Allow outbound HTTPS to GitHub. Include the backend and config directories, pyproject.toml and uv.lock. Run `uv sync --locked --no-dev`.

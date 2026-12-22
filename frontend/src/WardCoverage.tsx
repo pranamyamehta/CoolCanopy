@@ -1,3 +1,5 @@
+import { Downloads } from "./Downloads";
+import { matches } from "./wardMetrics";
 import { useState } from "react";
 import { TriangleAlert } from "lucide-react";
 import { Button } from "./components/ui/button";
@@ -76,13 +78,7 @@ export function WardCoverage({
       return { ward, total, recent, partial };
     })
     .filter(
-      ({ ward, partial }) =>
-        (!onlyPartial || partial) &&
-        [ward.name, ward.id, ward.corporation, ward.ward_no].some((field) =>
-          String(field ?? "")
-            .toLowerCase()
-            .includes(query.trim().toLowerCase()),
-        ),
+      ({ ward, partial }) => (!onlyPartial || partial) && matches(ward, query),
     )
     .sort((a, b) => a.ward.name.localeCompare(b.ward.name));
   return (
@@ -197,6 +193,27 @@ export function WardCoverage({
           );
         })}
       </ul>
+      {!wards.length ? (
+        <p>No matching wards. Try another search or clear the filter.</p>
+      ) : (
+        <>
+          <h2 className="mt-4 font-bold">
+            Download{" "}
+            {wards.length === data.wards.length
+              ? "all wards"
+              : "matching wards"}
+          </h2>
+          <Downloads
+            key={period}
+            data={data}
+            ids={
+              wards.length === data.wards.length
+                ? []
+                : wards.map((r) => r.ward.id)
+            }
+          />
+        </>
+      )}
     </section>
   );
 }

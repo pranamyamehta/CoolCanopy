@@ -22,6 +22,7 @@ import { Temperature, changeHeadline, signedChange } from "./Temperature";
 import { percent } from "./WardCoverage";
 import { shortDate } from "./wardMetrics";
 
+import { SinceUpdate, type Update } from "./SinceUpdate";
 import "./insights.css";
 
 type Change = {
@@ -33,6 +34,7 @@ type Change = {
   change: number;
 };
 type Summary = {
+  update: Update | null;
   start: string;
   end: string;
   last_updated: string;
@@ -352,6 +354,13 @@ export default function Insights({
             <CityTrend data={summary} city={city} />
             <WardChanges data={summary} />
           </div>
+        )}
+        {summary && (
+          <SinceUpdate
+            key={summary.last_updated}
+            data={summary.update}
+            base={base}
+          />
         )}
         <DriveResults onDrives={onDrives} base={base} />
         {summary && (
