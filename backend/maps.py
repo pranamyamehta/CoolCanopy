@@ -174,7 +174,10 @@ def point_observation(
 ):
     folder = s.require()
     if release != s.publication["release"]:
-        raise HTTPException(409, "Reload for the latest observations")
+        raise HTTPException(
+            409,
+            "The map was updated. Load the latest release before checking this spot.",
+        )
     return {"observation": observation(folder, s.meta, lon, lat, metric)}
 
 
