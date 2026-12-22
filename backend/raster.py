@@ -199,3 +199,29 @@ def compare_seasons(snapshot, drive):
         "release": snapshot.publication["release"],
         "note": "Ground surface temperature compared with a 150–500 m ring. This cannot establish the cause of a change.",
     }
+
+
+def imagery_id(folder, tiles):
+    """Hash actual scene assignments, independent of list order and pixel age."""
+    import hashlib
+
+    scenes = json.loads((folder / "metadata.json").read_bytes())["scenes"]
+    # Scene indices can shift when unused scenes leave the rolling window.
+    lookup = np.array(
+        [b""] + [hashlib.sha256(s.encode()).digest() for s in scenes], dtype="S32"
+    )
+    digest = hashlib.sha256()
+    for tile in sorted(tiles, key=lambda t: t["file"]):
+        digest.update(tile["file"].encode())
+        with rasterio.open(folder / tile["file"]) as src:
+            for metric in ("temperature", "ndvi"):
+                band = src.read(src.descriptions.index(metric + "_scene") + 1)
+                valid = band != -9999
+                indices = np.where(valid, band, 0).astype(np.int32)
+                if np.any(
+                    valid
+                    & ((indices < 1) | (indices > len(scenes)) | (indices != band))
+                ):
+                    raise ValueError("Invalid scene assignment")
+                digest.update(lookup[indices].tobytes())
+    return digest.hexdigest()

@@ -220,3 +220,72 @@ def check_observations(client, root, snapshot):
         client.get(root + "/observation", params={**params, "lat": 91}).status_code
         == 422
     )
+
+
+def test_ward_changes_include_ties_and_partial_data():
+    from .maps import ward_deltas
+
+    def row(key, temp, ndvi, coverage=1):
+        return {
+            "id": key,
+            "name": key,
+            "temperature": {"mean": temp, "coverage": coverage},
+            "ndvi": {"mean": ndvi, "coverage": 1},
+        }
+
+    before = {
+        "a": row("a", 35, 0.3),
+        "b": row("b", 35, 0.2),
+        "c": row("c", 34, 0.4, 0.89),
+    }
+    after = {"a": row("a", 36, 0.2), "b": row("b", 34, 0.4), "c": row("c", 36, 0.3)}
+    changes = {r["id"]: r for r in ward_deltas(before, after)}
+    assert changes["a"]["movement"] is None
+    assert changes["b"]["movement"] == "Left"
+    assert changes["b"]["temperature"] == -1
+    assert changes["c"]["movement"] == "Entered"
+    assert changes["c"]["ndvi"] == pytest.approx(-0.1)
+    assert changes["c"]["partial"]
+
+
+@pytest.mark.skipif(
+    not os.getenv("TEST_MAP_REPOSITORY"), reason="requires published map-data branch"
+)
+def test_repeat_release_and_csv(tmp_path):
+    import csv
+    import json
+    import shutil
+    from uuid import uuid4
+
+    config = ROOT / "config"
+    app = create_app(
+        config / "cities.json",
+        tmp_path,
+        "sqlite://",
+        source=os.environ["TEST_MAP_REPOSITORY"],
+    )
+    with TestClient(app) as client:
+        city = next(iter(app.state.cities))
+        path = "/api/v1/cities/" + city
+        marker = tmp_path / "latest.json"
+        old = read(marker)
+        old.pop("previous", None)
+        marker.write_text(json.dumps(old))
+        assert client.get(path + "/insights").json()["update"] is None
+        assert client.get(path + "/exports?previous=true").status_code == 404
+        new = dict(old, release=uuid4().hex, previous=old)
+        folders = tmp_path / "releases"
+        shutil.copytree(folders / old["release"], folders / new["release"])
+        marker.write_text(json.dumps(new))
+        result = client.get(path + "/insights").json()["update"]
+        assert result["same"] and not result["wards"]
+        assert result["current"]["newest"] == result["previous"]["newest"]
+        url = path + "/exports?previous=true&release="
+        assert client.get(url + new["release"]).status_code == 409
+        rows = list(csv.DictReader(client.get(url + old["release"]).text.splitlines()))
+        expected = Snapshot(config, tmp_path, city).previous().rows("current")
+        assert len(rows) == len(expected) - 1
+        for row in rows:
+            assert row["release"] == old["release"]
+            assert row["updated"] == old["last_updated"]
+            assert float(row["ndvi_mean"]) == expected[row["id"]]["ndvi"]["mean"]

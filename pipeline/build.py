@@ -5,6 +5,8 @@ import hashlib
 import json
 import math
 import os
+import re
+import shutil
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -536,13 +538,29 @@ def _stage(root, cities, audit, cutoff):
                 )
             raise
     if not audit:
-        write(
-            root / "latest.json",
-            {
-                "release": release,
-                "last_updated": datetime.now(UTC).isoformat(),
-            },
-        )
+        rotate(root, [city["id"] for city in cities], release)
+
+
+def rotate(root, cities, release):
+    from backend.releases import read, validate_pair
+
+    marker = root / "latest.json"
+    pointer = {"release": release, "last_updated": datetime.now(UTC).isoformat()}
+    if marker.exists():
+        old = read(marker)
+        pointer["previous"] = {
+            k: old[k] for k in ("release", "last_updated", "images") if k in old
+        }
+    validate_pair(root, ROOT / "config", cities, pointer)
+    write(marker, pointer)
+    keep = {release, pointer.get("previous", {}).get("release")}
+    for folder in (root / "releases").iterdir():
+        if (
+            re.fullmatch("[0-9a-f]{32}", folder.name)
+            and folder.is_dir()
+            and folder.name not in keep
+        ):
+            shutil.rmtree(folder)
 
 
 if __name__ == "__main__":

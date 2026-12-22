@@ -215,3 +215,70 @@ def test_request_grid_matches_ward_raster(grid_crs):
                 strict=True,
             )
         )
+
+
+def test_rotation_keeps_one_previous_only_after_validation(tmp_path):
+    import json
+
+    marker = tmp_path / "latest.json"
+    folders = tmp_path / "releases"
+
+    def staging(city, base, *_):
+        (base / "measurement").write_text(base.parent.name)
+
+    with (
+        patch.object(build, "build", staging),
+        patch("backend.releases.validate") as verify,
+    ):
+
+        def publish():
+            build.publish(tmp_path, [{"id": "unit"}])
+            return json.loads(marker.read_bytes())
+
+        first = publish()
+        assert "previous" not in first
+        second = publish()
+        assert second["previous"] == first
+        verify.side_effect = ValueError("invalid")
+        with pytest.raises(ValueError, match="invalid"):
+            publish()
+        assert json.loads(marker.read_bytes()) == second
+        for pointer in (first, second):
+            key = pointer["release"]
+            assert (folders / key / "unit/measurement").read_text() == key
+        verify.side_effect = None
+        third = publish()
+        assert third["previous"]["release"] == second["release"]
+        assert "previous" not in third["previous"]
+        assert {d.name for d in folders.iterdir()} == {
+            second["release"],
+            third["release"],
+        }
+        assert not (tmp_path / "failure.json").exists()
+
+
+def test_imagery_uses_selected_scenes_not_indices_or_catalog(tmp_path, grid_crs):
+    import numpy as np
+    from rasterio.transform import from_origin
+
+    from backend.raster import imagery_id
+
+    tiles = [{"file": "0_0.tif"}]
+
+    def fingerprint(scenes, index, ndvi):
+        build.write(tmp_path / "metadata.json", {"scenes": scenes})
+        build.save_tile(
+            tmp_path / "0_0.tif",
+            from_origin(0, 10, 1, 1),
+            {
+                "temperature_scene": np.full((ls.SIZE, ls.SIZE), index),
+                "ndvi_scene": np.full((ls.SIZE, ls.SIZE), ndvi),
+            },
+            grid_crs,
+        )
+        return imagery_id(tmp_path, tiles)
+
+    original = fingerprint(["a", "b"], 1, 2)
+    assert original == fingerprint(["unused", "b", "a"], 3, 2)
+    assert original != fingerprint(["a", "b"], 1, 1)
+    assert original != fingerprint(["a", "b"], 2, 2)

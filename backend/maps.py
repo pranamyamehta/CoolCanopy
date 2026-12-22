@@ -37,7 +37,8 @@ def boundaries(folder, city):
 
 
 class Snapshot:
-    def __init__(self, config: Path, data: Path, city: str):
+    def __init__(self, config: Path, data: Path, city: str, pointer=None):
+        self.config, self.data = config, data
         self.city = city
         self.settings, self.wards = boundaries(config, city)
         self.folder = None
@@ -45,7 +46,8 @@ class Snapshot:
         self.meta = {}
         if not (data / "latest.json").is_file():
             return
-        pointer = read(data / "latest.json")
+        if pointer is None:
+            pointer = read(data / "latest.json")
         folder = data / "releases" / pointer["release"] / city
         if not (folder / "metadata.json").is_file():
             return
@@ -65,6 +67,15 @@ class Snapshot:
             or datetime.now(UTC) - datetime.fromisoformat(pointer["last_updated"])
             > timedelta(days=8),
         }
+
+    def previous(self):
+        if "previous" not in self.publication:
+            raise HTTPException(404, "No previous release is available")
+        prior = Snapshot(
+            self.config, self.data, self.city, self.publication["previous"]
+        )
+        prior.require()
+        return prior
 
     def require(self, period="current"):
         if not self.folder:
@@ -305,6 +316,58 @@ def seasonal_value(rows, key, metric, minimum):
     return None
 
 
+def ward_deltas(before, after):
+    old_hot, new_hot = [
+        {row["id"] for row in hottest_wards(rows)} for rows in (before, after)
+    ]
+    entered, left = new_hot - old_hot, old_hot - new_hot
+    result = []
+    for key, row in after.items():
+        if key is None:
+            continue
+        old = before[key]
+        result.append(
+            {
+                "id": key,
+                "name": row["name"],
+                "partial": any(
+                    r[m]["coverage"] < 0.9 for m in METRICS for r in (old, row)
+                ),
+                "movement": "Entered"
+                if key in entered
+                else "Left"
+                if key in left
+                else None,
+                **{m: row[m]["mean"] - old[m]["mean"] for m in METRICS},
+            }
+        )
+    return sorted(result, key=lambda r: (r["movement"] or "Unchanged", r["name"]))
+
+
+def since_update(s):
+    def stamp(snapshot):
+        p = snapshot.publication
+        return {
+            "release": p["release"],
+            "checked": p["last_updated"],
+            "newest": p["images"][s.city]["newest"],
+        }
+
+    if "previous" not in s.publication:
+        return None
+    prior = s.previous()
+    same = (
+        prior.publication["images"][s.city]["identity"]
+        == s.publication["images"][s.city]["identity"]
+    )
+    return {
+        "current": stamp(s),
+        "previous": stamp(prior),
+        "same": same,
+        "wards": [] if same else ward_deltas(prior.rows("current"), s.rows("current")),
+    }
+
+
 @router.get("/insights")
 def insights(s: S):
     """Compare ward IDs on the same boundaries within a single release."""
@@ -345,6 +408,7 @@ def insights(s: S):
         "start": config["season_start"],
         "end": config["season_end"],
         "trend": trend,
+        "update": since_update(s),
         "total": len(s.wards),
         "changes": sorted(changes, key=lambda item: item["change"]),
     }
@@ -466,9 +530,12 @@ def export(
     s: S,
     period: PERIOD = "current",
     format: Literal["csv", "geojson"] = "csv",
+    previous: bool = False,
     release: str | None = None,
     ids: Annotated[list[str] | None, Query(max_length=500)] = None,
 ):
+    if previous:
+        s = s.previous()
     if release and release != s.publication.get("release"):
         raise HTTPException(
             409, "Map data changed. Refresh the page before downloading."
@@ -485,6 +552,11 @@ def export(
             "period": period,
             "release": s.publication.get("release"),
             "updated": s.publication.get("last_updated"),
+            "newest_image": s.publication.get("images", {})
+            .get(s.city, {})
+            .get("newest")
+            if period == "current"
+            else None,
             "cutoff": s.meta.get("cutoff"),
             "window_start": window.get("start"),
             "window_end": window.get("end"),
@@ -541,5 +613,9 @@ def export(
     return Response(
         output.getvalue(),
         media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=areas.csv"},
+        headers={
+            "Content-Disposition": "attachment; filename=previous.csv"
+            if previous
+            else "attachment; filename=areas.csv"
+        },
     )
