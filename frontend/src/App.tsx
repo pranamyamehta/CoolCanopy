@@ -128,7 +128,7 @@ export default function App() {
     loading: "Checking map data…",
     error: "Couldn’t reach the map service",
     empty: heat ? "No temperature data yet" : "No green cover data yet",
-    ready: "Ward coverage",
+    ready: "Data quality",
   }[status];
   return (
     <div className={dark ? "night" : ""}>
@@ -142,7 +142,7 @@ export default function App() {
             [
               ["home", "Explore", MapIcon],
               ["plant", "Where to plant", Sprout],
-              ["coverage", "Coverage", ChartNoAxesColumn],
+              ["coverage", "Data quality", ChartNoAxesColumn],
             ] as const
           ).map(([id, label, Icon]) => (
             <button
@@ -298,13 +298,14 @@ export default function App() {
               {publication.hotspotIds.length} of {publication.wards.length}{" "}
               wards qualify this period. We rank wards by average ground surface
               temperature, take the hottest 10% and round the number of wards
-              up. All wards tied at the cutoff qualify. We compare
-              temperatures before rounding them for display.
+              up. All wards tied at the cutoff qualify. We compare temperatures
+              before rounding them for display.
             </p>
             <strong>Ward averages</strong>
             <p className="mb-4">
-              The scale spans ward averages for the selected period. Stripes
-              mark the orange-red end. Dashed edges mean partial data.{" "}
+              The scale spans ward averages for the selected period. Dark
+              outlines on the heat map mark hotspots. Dashed edges mean partial
+              data.{" "}
               {period === "current"
                 ? "Gaps in the last 90 days use valid observations up to a year old."
                 : "Each season uses the median at each pixel."}
