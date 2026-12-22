@@ -1,10 +1,13 @@
 import { WardCoverage, type Publication } from "./WardCoverage";
 import { Explore } from "./Explore";
+import DrivesPage from "./DrivesPage";
+import type { Session } from "./driveApi";
 import Account from "./Account";
 import { useState, useEffect, useRef } from "react";
 import {
   Map as MapIcon,
   Sprout,
+  Trees,
   ChartNoAxesColumn,
   MapPin,
   Moon,
@@ -17,7 +20,7 @@ import {
 } from "lucide-react";
 import { Button } from "./components/ui/button";
 
-type City = { name: string; id: string };
+type City = { name: string; id: string; timezone: string };
 async function get(path: string, signal: AbortSignal) {
   const response = await fetch("/api/v1/cities" + path, { signal });
   if (!response.ok) throw Error("Request failed");
@@ -26,10 +29,14 @@ async function get(path: string, signal: AbortSignal) {
 
 export default function App() {
   const [dark, setDark] = useState(() => localStorage.theme === "dark");
+  const [session, update] = useState<Session | null>(null);
+  const account = useRef<() => void>(null);
+  const [register, setRegister] = useState(false);
+  const [driveArea, setDriveArea] = useState("");
   const [cities, setCities] = useState<City[]>([]);
   const query = new URLSearchParams(location.search);
   const [page, setPage] = useState(() =>
-    ["plant", "coverage"].includes(query.get("view") ?? "")
+    ["plant", "coverage", "drives"].includes(query.get("view") ?? "")
       ? query.get("view")!
       : "home",
   );
@@ -40,7 +47,10 @@ export default function App() {
     page === "plant" ? "current" : (query.get("period") ?? "current"),
   );
   const [visit, bump] = useState(0);
-  function navigate(view: string) {
+  function navigate(view: string, area = "", start = false) {
+    setRegister(start);
+    setDriveArea(area);
+    if (view === "drives") window.scrollTo(0, 0);
     const u = new URL(location.href);
     u.searchParams.delete("ward");
     history.replaceState(null, "", u);
@@ -138,6 +148,7 @@ export default function App() {
     });
     return () => controller.abort();
   }, [selected, attempt, period]);
+  const city = cities.find((c) => c.id === selected) ?? cities[0];
   const title = {
     loading: "Checking map data…",
     error: "Couldn’t reach the map service",
@@ -156,6 +167,7 @@ export default function App() {
             [
               ["home", "Explore", MapIcon],
               ["plant", "Where to plant", Sprout],
+              ["drives", "Drives", Trees],
               ["coverage", "Data quality", ChartNoAxesColumn],
             ] as const
           ).map(([id, label, Icon]) => (
@@ -206,12 +218,23 @@ export default function App() {
         >
           {dark ? <Sun /> : <Moon />}
         </Button>
-        <Account />
+        <Account ref={account} session={session} update={update} />
       </header>
-      {status === "ready" &&
-      publication &&
-      publication.municipality &&
-      page !== "coverage" ? (
+      {page === "drives" && city ? (
+        <DrivesPage
+          key={visit}
+          base={"/api/v1/cities/" + encodeURIComponent(city.id)}
+          city={city}
+          initialArea={driveArea}
+          register={register}
+          session={session}
+          signIn={() => account.current?.()}
+          expire={() => update(null)}
+        />
+      ) : status === "ready" &&
+        publication &&
+        publication.municipality &&
+        page !== "coverage" ? (
         <main>
           <Explore
             key={visit}

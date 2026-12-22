@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import type { Session } from "./driveApi";
+import { useRef, useState, useImperativeHandle, type Ref } from "react";
 import { UserRound, X } from "lucide-react";
 import { Button } from "./components/ui/button";
 
@@ -32,29 +33,44 @@ async function loadGoogle() {
   return window.google!.accounts.id;
 }
 
-export default function Account() {
+export default function Account({
+  session,
+  update,
+  ref,
+}: {
+  session: Session | null;
+  update: (session: Session | null) => void;
+  ref: Ref<() => void>;
+}) {
+  const credential = session?.token;
+  useImperativeHandle(ref, () => open);
   const dialog = useRef<HTMLDialogElement>(null);
   const mount = useRef<HTMLDivElement>(null);
   const [message, setMessage] = useState("");
-  const [credential, setCredential] = useState("");
-  const [role, setRole] = useState("");
-  async function verify({ credential: token }: { credential: string }) {
+  const attempt = useRef(0);
+  async function verify(token: string, id: number) {
+    if (id !== attempt.current || !dialog.current?.open) return;
+    setMessage("Verifying sign-in…");
     try {
       const response = await fetch("/api/v1/auth/google", {
         method: "POST",
         headers: { Authorization: "Bearer " + token },
       });
       if (!response.ok) throw Error();
-      const { admin } = await response.json();
-      setRole(admin ? "Administrator" : "Organizer");
-      setCredential(token);
+      const { admin, signed_in } = await response.json();
+      if (signed_in !== true) throw Error();
+      if (id !== attempt.current || !dialog.current?.open) return;
+      update({ token, admin: admin === true });
+      dialog.current.close();
       setMessage("");
       mount.current?.replaceChildren();
     } catch {
+      if (attempt.current !== id) return;
       setMessage("Couldn’t verify sign-in. Please try again.");
     }
   }
   async function open() {
+    const id = ++attempt.current;
     dialog.current?.showModal();
     if (credential) return;
     setMessage("Loading sign-in…");
@@ -65,12 +81,16 @@ export default function Account() {
         return;
       }
       const google = await loadGoogle();
-      if (!mount.current) return;
-      google.initialize({ client_id, callback: verify });
+      if (!mount.current || attempt.current !== id) return;
+      google.initialize({
+        client_id,
+        callback: ({ credential }) => verify(credential, id),
+      });
       mount.current.replaceChildren();
       google.renderButton(mount.current, { theme: "outline", size: "large" });
       setMessage("");
     } catch {
+      if (attempt.current !== id) return;
       setMessage("Couldn’t load Google sign-in. Please try again.");
     }
   }
@@ -88,6 +108,11 @@ export default function Account() {
       </Button>
       <dialog
         ref={dialog}
+        onClose={() => {
+          attempt.current++;
+          mount.current?.replaceChildren();
+          setMessage("");
+        }}
         className="m-auto rounded-2xl p-5 backdrop:bg-black/40"
         aria-label="Account"
       >
@@ -100,14 +125,23 @@ export default function Account() {
           <X />
         </Button>
         <h2 className="text-xl font-bold mb-5">
-          {credential ? role : "Sign in"}
+          {credential
+            ? session?.admin
+              ? "Administrator"
+              : "Organizer"
+            : "Sign in"}
         </h2>
+        {!session && (
+          <p className="mb-4">
+            Use Google to register and manage planting drives.
+          </p>
+        )}
         <div ref={mount} />
         {message && <p aria-live="polite">{message}</p>}
         {credential && (
           <Button
             onClick={() => {
-              setCredential("");
+              update(null);
               dialog.current?.close();
             }}
           >
