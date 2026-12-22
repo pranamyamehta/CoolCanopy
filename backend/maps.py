@@ -65,7 +65,7 @@ class Snapshot:
             or (data / ".sync-failed").exists()
             or (data / "failure.json").exists()
             or datetime.now(UTC) - datetime.fromisoformat(pointer["last_updated"])
-            > timedelta(days=8),
+            > timedelta(days=2),
         }
 
     def previous(self):

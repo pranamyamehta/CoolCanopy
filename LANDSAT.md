@@ -1,6 +1,6 @@
 # Landsat refresh setup
 
-The workflow runs Mondays at 03:17 UTC and on demand on the default branch. No satellite measurements or municipal polygons ship with the scaffold. The [Bengaluru boundaries and provenance](config/boundaries/README.md) are included. The March 1–May 31 comparison season is configured. Manual runs default to a coverage audit. Publication requires measured coverage limits.
+The workflow runs daily at 03:17 UTC and on demand on the default branch. No satellite measurements or municipal polygons ship with the scaffold. The [Bengaluru boundaries and provenance](config/boundaries/README.md) are included. The March 1–May 31 comparison season is configured. Manual runs default to a coverage audit. Publication requires measured coverage limits.
 
 ## 1. Give GitHub Actions Earth Engine access
 
@@ -38,7 +38,7 @@ To inspect an earlier audit on your computer without extracting it, run `python 
 2. Repeat for representative clear and cloudy periods. Review each period's areas.json for the city and every ward, separately for both metrics. Coverage counts valid 30 m pixel centres over all pixel centres in each polygon, including water in the denominator. Document the observed distribution and chosen limits. Set **min_recent** for current pixels aged 0–90 days, **min_total** for all valid current pixels and **min_season** for each complete annual composite. All must be fractions greater than zero and at most one. Commit these settings. Missing seasonal measurements must not be filled from another season.
 3. Run again with audit unchecked and cutoff blank. The first successful run creates **map-data**. Each successful push updates the branch in one operation. Check latest.json, the referenced release, area coverage, source dates and checksums. A failed validation leaves the previous release selected. A separate failure.json flags stale data when the branch is writable. No successful snapshot means no data. A later successful snapshot clears the flag. See the two-release retention policy below.
 4. FastAPI automatically checks map-data on startup and every 15 minutes. See [automatic map updates](README.md#automatic-map-updates-and-deployment) for host requirements and release verification.
-5. Start the app per README. Query `/api/v1/cities/{city_id}/layers` for the release ID, cutoff, publication timestamp, stale flag and periods. Download listed files under `/api/v1/cities/{city_id}/releases/{release}/`. A changed release may require refreshing the ID. Staleness also applies after eight days without a successful publication.
+5. Start the app per README. Query `/api/v1/cities/{city_id}/layers` for the release ID, cutoff, publication timestamp, stale flag and periods. Download listed files under `/api/v1/cities/{city_id}/releases/{release}/`. A changed release may require refreshing the ID. Staleness also applies after two days without a successful publication.
 
 ## Data interpretation
 

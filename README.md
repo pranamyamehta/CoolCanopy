@@ -52,7 +52,7 @@ The frontend lives in frontend/src. Vite forwards /api to FastAPI on port 8000. 
 
 If port 8000 is busy, set UVICORN_PORT in the terminal before starting both servers, for example `UVICORN_PORT=8010 npm run dev` on macOS/Linux or `$env:UVICORN_PORT=8010; npm run dev` in PowerShell. If the map service is unreachable, check the api messages in the terminal and verify CITY_CONFIG points to a readable file. After pulling dependency changes, repeat step 4.
 
-## Weekly Landsat refresh
+## Daily Landsat refresh
 
 Follow the [Earth Engine and GitHub setup guide](LANDSAT.md) before enabling publication.
 The pipeline is optional for local app development. Run its offline checks from the repository root.
@@ -90,6 +90,8 @@ Use period=current or a listed year for measurements and limit and offset for pa
 5. The temperature endpoint selects the closest complete matching seasons before and after actual planting within a single release. It pairs valid pixel centres across years within the submitted footprint and a 150–500 metre surrounding ring. Both need at least one hectare of matched pixels and the configured seasonal coverage. The result subtracts the surrounding change from the site's change. It cannot establish causation. Missing dates, footprint or insufficient evidence return “Too early to measure”. The ring and minimum area are analysis defaults, subject to local validation.
 
 ### Automatic map updates and deployment
+
+Follow the [one-service Docker deployment guide](DEPLOY.md) for Render, persistent Neon Postgres, daily releases and Google sign-in. The steps below describe a separate manual setup.
 
 **Insights → Since last update** compares the last two successful publications. Each shows when it was checked (UTC) and the newest Landsat image used. Search by ward or filter for wards that entered or left the hottest 10%, including ties. Changes are latest minus previous in ground surface temperature (°C) and green cover (unitless NDVI). Partial data means either metric in either release had less than 90% coverage. These rolling snapshots can mix observation dates and do not measure a planting effect.
 
