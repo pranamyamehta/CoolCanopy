@@ -1474,3 +1474,26 @@ th {
   margin-top: 5px;
   border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent);
 }
+
+/* Five destinations share the navigation row on compact screens. */
+@media (min-width: 801px) and (max-width: 920px) {
+  .mast .city svg,
+  .mast > button[aria-label] span {
+    display: none;
+  }
+  .mast .wordmark {
+    font-size: 18px;
+  }
+  .mast nav button {
+    font-size: 13px;
+  }
+}
+@media (max-width: 370px) {
+  .mast nav button {
+    font-size: 11px;
+    letter-spacing: -0.35px;
+  }
+  .mast {
+    padding-inline: 8px;
+  }
+}

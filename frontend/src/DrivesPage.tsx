@@ -1,3 +1,4 @@
+import { Temperature } from "./Temperature";
 import { useState, useEffect, useRef } from "react";
 import {
   CalendarDays,
@@ -33,54 +34,6 @@ type Props = {
   signIn: () => void;
   expire: () => void;
 };
-type Reading = { before_c: number; after_c: number; change_c: number };
-type Comparison =
-  | { message: string }
-  | { site: Reading; surroundings: Reading; windows: string[][]; note: string };
-function Temperature({ url }: { url: string }) {
-  const [result, set] = useState<Comparison | null>();
-  useEffect(() => {
-    const ctrl = new AbortController();
-    request<Comparison>(url, undefined, { signal: ctrl.signal })
-      .then((data) => {
-        if (!ctrl.signal.aborted) set(data);
-      })
-      .catch(() => {
-        if (!ctrl.signal.aborted) set(null);
-      });
-    return () => ctrl.abort();
-  }, [url]);
-  if (!result)
-    return (
-      <p>
-        {result === null ? "Comparison unavailable" : "Checking observations…"}
-      </p>
-    );
-  if ("message" in result) return <p>{result.message}</p>;
-  return (
-    <>
-      <p>
-        {result.windows
-          .map((pair) => pair.map(shortDate).join(" – "))
-          .join(" vs ")}
-      </p>
-      {(
-        [
-          ["Site", result.site],
-          ["Surroundings", result.surroundings],
-        ] as const
-      ).map(([name, row]) => (
-        <p key={name}>
-          <b>{name}</b> {row.before_c.toFixed(1)}°C → {row.after_c.toFixed(1)}°C
-          ({row.change_c > 0 ? "+" : ""}
-          {row.change_c.toFixed(1)}°C)
-        </p>
-      ))}
-      <p>{result.note}</p>
-    </>
-  );
-}
-
 function Report({ drive, base }: { drive: Drive; base: string }) {
   const [open, toggle] = useState(false);
   const last = drive.surveys.at(-1);
