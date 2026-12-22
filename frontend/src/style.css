@@ -419,16 +419,6 @@ summary {
   background: var(--peach);
   color: var(--warm);
 }
-.compare {
-  margin-top: 22px;
-  font-weight: 700;
-}
-.compare select {
-  max-width: 62%;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
 table {
   width: 100%;
   font-size: 13px;
@@ -1273,8 +1263,214 @@ th {
 }
 
 /* Avoid recalculating the backdrop for every frame of a zoom. */
-.map-wrap:has(.zooming)
-  :is(.switch, .legend, .timeline, .zoom, .period) {
+.map-wrap:has(.zooming) :is(.switch, .legend, .timeline, .zoom, .period) {
   backdrop-filter: none;
   background: var(--surface);
+}
+
+.ward-cards {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.ward-cards .compare,
+.ward-exports a,
+.ward-summary {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.ward-cards .compare {
+  padding: 0 12px;
+  color: var(--accent);
+  margin-bottom: 12px;
+}
+.compare select {
+  font-weight: 750;
+  font-size: 14px;
+  min-width: 0;
+  flex: 1;
+  height: 44px;
+  background: var(--surface);
+}
+.ward-cards .period-note,
+.ward-summary header,
+.ward-quality p {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--sub);
+  font-weight: 600;
+}
+.ward-summary {
+  padding: 12px;
+  margin-top: 10px;
+  box-shadow: var(--shadow);
+}
+.ward-summary header,
+.measurements span,
+.ward-exports a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ward-summary header {
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.ward-summary h3 {
+  font-weight: 800;
+  letter-spacing: -0.4px;
+  font-size: 17px;
+  color: var(--ink);
+}
+.ward-summary header button {
+  display: grid;
+  place-content: center;
+  min-width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--canvas);
+  color: var(--ink);
+}
+.measurements,
+.ward-exports,
+.ward-ranks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.measurements > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  border-radius: 11px;
+  padding: 10px;
+  font-weight: 750;
+  color: var(--accent);
+  background: var(--soft);
+}
+.measurements .ground {
+  background: var(--peach);
+  color: var(--warm);
+}
+.measurements span,
+.measurements b {
+  font-size: 12px;
+  line-height: 1.3;
+}
+.measurements span {
+  min-height: 32px;
+  align-items: flex-start;
+}
+.measurements svg {
+  flex-shrink: 0;
+}
+.measurements strong {
+  font-size: clamp(20px, 1.85vw, 26px);
+  letter-spacing: -0.8px;
+}
+.measurements .trend {
+  width: 100%;
+  height: 36px;
+  margin: 4px auto 6px;
+}
+.ward-ranks {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--sub);
+  margin: 10px 0;
+}
+.ward-ranks span {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.ward-ranks b {
+  display: block;
+  color: var(--ink);
+  font-size: 15px;
+}
+.ward-quality {
+  border-top: 1px solid var(--line);
+  margin: 0;
+}
+.ward-quality summary {
+  padding: 10px 0 0;
+  margin: 0;
+  font-size: 13px;
+}
+.ward-quality em {
+  display: inline-block;
+  background: var(--peach);
+  color: var(--warm);
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 8px;
+  font-style: normal;
+  margin-left: 6px;
+}
+.ward-quality p {
+  margin-top: 6px;
+}
+.ward-quality table {
+  font-size: 11px;
+}
+.ward-exports {
+  margin: 14px 0;
+}
+.ward-exports a {
+  min-height: 44px;
+  justify-content: center;
+  font-weight: 800;
+  color: var(--accent);
+  font-size: 14px;
+}
+.ward-exports a:hover {
+  background: var(--soft);
+}
+.plant-guide {
+  padding: 14px;
+  background: var(--soft);
+  border-radius: 14px;
+  margin-bottom: 16px;
+}
+.plant-guide p,
+.plant-guide summary {
+  font-size: 13px;
+}
+.plant-guide details {
+  margin: 8px 0 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ward-summary {
+    animation: rise 0.28s ease-out backwards;
+  }
+  .trend {
+    animation: trace 0.46s ease-out backwards;
+  }
+  @keyframes trace {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+    to {
+      clip-path: inset(0);
+    }
+  }
+}
+@media (max-width: 360px) {
+  .ward-summary {
+    padding: 9px;
+  }
+  .measurements > div {
+    padding: 7px;
+  }
+  .measurements span,
+  .measurements b {
+    font-size: 11px;
+  }
+}
+.measurements small {
+  font-size: 11px;
+  padding-top: 6px;
+  margin-top: 5px;
+  border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent);
 }
