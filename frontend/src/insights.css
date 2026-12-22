@@ -1,0 +1,229 @@
+.insights {
+  min-height: calc(100dvh - var(--header));
+  padding: 32px var(--gap);
+  background: var(--canvas);
+  font-variant-numeric: tabular-nums;
+}
+.insights-body {
+  max-width: 1160px;
+  margin: auto;
+}
+.insights-body > header,
+.season-stamp,
+.insight-label,
+.ward-shifts h3,
+.insights button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.insights-body > header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 22px;
+}
+.insights h1 {
+  font-weight: 850;
+  letter-spacing: -1.4px;
+  font-size: clamp(28px, 3.2vw, 40px);
+  line-height: 1.24;
+  margin-bottom: 6px;
+}
+.insights p {
+  font-size: 14px;
+}
+.season-stamp,
+.insight-label,
+.ward-shifts h3,
+.insights button {
+  color: var(--accent);
+  font-weight: 750;
+  font-size: 14px;
+}
+.season-stamp {
+  padding: 9px 14px;
+  border-radius: 24px;
+  background: var(--surface);
+}
+.insight-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+}
+.insight-panel {
+  padding: clamp(18px, 2.1vw, 28px);
+  border-radius: 22px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+.insight-label svg {
+  width: 20px;
+  height: 20px;
+}
+.insights h2 {
+  font-weight: 800;
+  font-size: clamp(20px, 1.8vw, 26px);
+  line-height: 1.24;
+  letter-spacing: -0.7px;
+  margin: 12px 0 18px;
+  text-wrap: balance;
+}
+.insight-grid .insight-panel:first-child {
+  display: flex;
+  flex-direction: column;
+}
+.trend-plot {
+  height: 235px;
+  min-height: 210px;
+  flex: 1;
+  min-width: 0;
+}
+.insights details {
+  margin: 12px 0 0;
+}
+.insights summary {
+  margin: 0;
+  font-size: 13px;
+}
+.ward-shifts {
+  --tone: var(--accent);
+  display: grid;
+  gap: 10px;
+}
+.ward-shifts.warmer {
+  --tone: var(--warm);
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 16px;
+}
+.ward-shifts h3,
+.shift-row b {
+  color: var(--tone);
+}
+.ward-shifts h3 svg {
+  width: 18px;
+  height: 18px;
+}
+.shift-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 64px;
+  align-items: center;
+  gap: 12px;
+  font-weight: 650;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.shift-row b {
+  text-align: right;
+  font-weight: 800;
+}
+.shift-track {
+  background: var(--canvas);
+  height: 9px;
+  border-radius: 6px;
+}
+.shift-track i {
+  display: block;
+  border-radius: inherit;
+  background: var(--tone);
+  height: 100%;
+  transform-origin: left;
+}
+.drive-results {
+  margin-top: 20px;
+  position: relative;
+}
+.drive-results button {
+  padding: 8px 0;
+}
+.drive-results > button:last-child {
+  position: absolute;
+  right: 26px;
+  top: 20px;
+}
+.results-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr));
+  gap: 12px;
+}
+.results-grid article {
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--canvas);
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  overflow-wrap: anywhere;
+}
+.results-grid h3 {
+  font-size: 18px;
+  font-weight: 800;
+}
+.insights .updated {
+  margin-top: 14px;
+  font-size: 12px;
+  text-align: right;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .insight-panel {
+    animation: rise 0.3s ease-out backwards;
+  }
+  .insight-panel:nth-child(2) {
+    animation-delay: 65ms;
+  }
+  .drive-results {
+    animation-delay: 120ms;
+  }
+  .shift-track i {
+    animation: grow-bar 0.5s ease-out backwards;
+  }
+}
+@media (max-width: 930px) {
+  .insight-grid {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  .drive-results {
+    margin-top: 14px;
+  }
+  .insights {
+    padding-block: 20px;
+  }
+}
+@media (max-width: 560px) {
+  .insights {
+    padding-inline: 12px;
+  }
+  .insight-panel {
+    padding: 16px;
+  }
+  .shift-row {
+    gap: 7px;
+    font-size: 13px;
+    grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr) 58px;
+  }
+  .trend-plot {
+    height: 202px;
+    flex: none;
+  }
+  .drive-results > button:last-child {
+    position: static;
+    margin-top: 6px;
+  }
+  .insights-body > header {
+    margin: 0 4px 16px;
+  }
+}
+.trend-plot .recharts-label {
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .trend-plot {
+    animation: trace 0.5s ease-out backwards;
+  }
+}

@@ -3,11 +3,12 @@ import { Explore } from "./Explore";
 import DrivesPage from "./DrivesPage";
 import type { Session } from "./driveApi";
 import Account from "./Account";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import {
   Map as MapIcon,
   Sprout,
   Trees,
+  ChartLine,
   ChartNoAxesColumn,
   MapPin,
   Moon,
@@ -20,6 +21,7 @@ import {
 } from "lucide-react";
 import { Button } from "./components/ui/button";
 
+const Insights = lazy(() => import("./Insights"));
 type City = { name: string; id: string; timezone: string };
 async function get(path: string, signal: AbortSignal) {
   const response = await fetch("/api/v1/cities" + path, { signal });
@@ -36,7 +38,9 @@ export default function App() {
   const [cities, setCities] = useState<City[]>([]);
   const query = new URLSearchParams(location.search);
   const [page, setPage] = useState(() =>
-    ["plant", "coverage", "drives"].includes(query.get("view") ?? "")
+    ["plant", "coverage", "drives", "insights"].includes(
+      query.get("view") ?? "",
+    )
       ? query.get("view")!
       : "home",
   );
@@ -168,6 +172,7 @@ export default function App() {
               ["home", "Explore", MapIcon],
               ["plant", "Where to plant", Sprout],
               ["drives", "Drives", Trees],
+              ["insights", "Insights", ChartLine],
               ["coverage", "Data quality", ChartNoAxesColumn],
             ] as const
           ).map(([id, label, Icon]) => (
@@ -220,7 +225,24 @@ export default function App() {
         </Button>
         <Account ref={account} session={session} update={update} />
       </header>
-      {page === "drives" && city ? (
+      {page === "insights" && city ? (
+        <Suspense
+          fallback={
+            <main
+              role="status"
+              className="skeleton"
+              aria-label="Loading insights"
+            />
+          }
+        >
+          <Insights
+            onDrives={() => navigate("drives")}
+            key={city.id}
+            city={city.name}
+            base={"/api/v1/cities/" + encodeURIComponent(city.id)}
+          />
+        </Suspense>
+      ) : page === "drives" && city ? (
         <DrivesPage
           key={visit}
           base={"/api/v1/cities/" + encodeURIComponent(city.id)}
