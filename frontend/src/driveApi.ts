@@ -7,7 +7,19 @@ export const statuses = {
   planted: "Planted",
   cancelled: "Cancelled",
 };
+export const groups = [
+  "Students",
+  "Residents",
+  "Organisations",
+  "Campuses",
+] as const;
 export type Drive = {
+  participants?: (typeof groups)[number][];
+  follow_up?: {
+    kind: "Status" | "Survival";
+    due: string;
+    interval_days?: number;
+  } | null;
   id: string;
   area_id: string;
   title: string;

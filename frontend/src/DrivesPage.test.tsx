@@ -87,12 +87,15 @@ it("requires review and keeps the same registration ID on retries", () => {
   click("Continue");
   fill("Planned date", "2025-01-01");
   fill("Tree target", "10");
+  fireEvent.click(screen.getByLabelText("Students"));
+  fireEvent.click(screen.getByLabelText("Campuses"));
   click("Continue");
   expect(save).not.toHaveBeenCalled();
   click("Submit for approval");
   click("Submit for approval");
   const body = save.mock.calls[0][1];
   expect(body).toMatchObject({
+    participants: ["Students", "Campuses"],
     area_id: "a",
     target: 10,
     title: "Test record",
@@ -168,4 +171,35 @@ it("records a dated check against original trees and sends the current revision"
     { revision: 3, checked_on: "2025-01-11", inspected: 5, living: 0 },
     expect.any(String),
   );
+});
+
+it("shows groups and recurring checks for approved planted drives", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      url.includes("/areas?")
+        ? Response.json({ items: [area], total: 1 })
+        : Response.json([
+            {
+              ...drive,
+              approved: true,
+              status: "planted",
+              planted: 10,
+              planted_on: "2025-01-01",
+              participants: ["Residents", "Organisations"],
+              follow_up: {
+                kind: "Survival",
+                due: "2025-04-01",
+                interval_days: 90,
+              },
+            },
+          ]),
+    ),
+  );
+  render(<DrivesPage {...props} session={null} />);
+  await screen.findByText(/Residents, Organisations/);
+  expect(screen.getByText(/Full survival check every 90 days/)).toBeTruthy();
+  expect(
+    screen.getByRole("link", { name: /Calendar/ }).getAttribute("href"),
+  ).toBe("/test/drives/test/checks.ics");
 });

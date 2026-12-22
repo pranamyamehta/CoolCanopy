@@ -16,10 +16,18 @@ export function changeHeadline(place: string, delta: number) {
     Math.abs(delta) < 0.05 ? "less than 0.1" : Math.abs(delta).toFixed(1);
   return place + " was " + amount + "°C " + (delta > 0 ? "warmer" : "cooler");
 }
-type Reading = { before_c: number; after_c: number; change_c: number };
+type Reading = {
+  before_c: number;
+  after_c: number;
+  change_c: number;
+  delta_t_c?: number;
+};
 type Comparison =
   | { message: string }
   | { site: Reading; surroundings: Reading; windows: string[][]; note: string };
+function cooling(row: Reading) {
+  return row.delta_t_c ?? row.before_c - row.after_c;
+}
 export function Temperature({ url }: { url: string }) {
   const [result, set] = useState<Comparison | null>();
   useEffect(() => {
@@ -42,7 +50,7 @@ export function Temperature({ url }: { url: string }) {
   if ("message" in result) return <p>{result.message}</p>;
   return (
     <>
-      <strong>{changeHeadline("The site", result.site.change_c)}</strong>
+      <strong>{changeHeadline("The site", -cooling(result.site))}</strong>
       <p>
         {result.windows
           .map(
@@ -60,9 +68,16 @@ export function Temperature({ url }: { url: string }) {
       ).map(([name, row]) => (
         <p key={name}>
           <b>{name}</b> {row.before_c.toFixed(1)}°C → {row.after_c.toFixed(1)}°C
-          ({signedChange(row.change_c)})
+          (ΔT {signedChange(cooling(row))})
         </p>
       ))}
+      <p>ΔT = before − after. Positive means cooling.</p>
+      <p>
+        Site cooling minus surroundings:{" "}
+        <b>
+          {signedChange(cooling(result.site) - cooling(result.surroundings))}
+        </b>
+      </p>
       <p>{result.note}</p>
     </>
   );

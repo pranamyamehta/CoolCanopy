@@ -356,3 +356,28 @@
     background-size: cover;
   }
 }
+.drive-card .participants {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+.participants legend {
+  margin-bottom: 6px;
+}
+.drives-wrap .participants label {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+}
+.drives-wrap .participants input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+.follow-up {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--canvas);
+}
+.follow-up a {
+  color: var(--accent);
+  text-decoration: underline;
+}

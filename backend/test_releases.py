@@ -149,6 +149,12 @@ def test_published_branch(tmp_path):
                     result = change(snapshot, mask)
                     if result != EARLY:
                         break
+                for zone in ("site", "surroundings"):
+                    r = result[zone]
+                    assert r["delta_t_c"] == pytest.approx(r["before_c"] - r["after_c"])
+                assert result["relative_cooling_c"] == pytest.approx(
+                    -result["difference_in_changes_c"]
+                )
                 assert result["difference_in_changes_c"] == pytest.approx(
                     result["site"]["change_c"] - result["surroundings"]["change_c"]
                 )
