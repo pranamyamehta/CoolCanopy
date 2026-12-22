@@ -19,6 +19,8 @@ export type Ward = {
   ndvi: Metric | null;
 };
 export type Publication = {
+  period: string;
+  cityId: string;
   periods: string[];
   city: string;
   base: string;

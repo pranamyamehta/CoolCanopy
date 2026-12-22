@@ -128,7 +128,7 @@ export default function CityMap({
           small ? 6 : 38,
           window.matchMedia("(max-width:800px)").matches ? 58 : 82,
         ],
-        paddingBottomRight: [small ? 10 : 60, small ? 118 : 124],
+        paddingBottomRight: [small ? 10 : 60, small ? 174 : 179],
         animate: false,
       });
       m.setMinZoom(m.getZoom() - 1);
@@ -171,7 +171,7 @@ export default function CityMap({
           point.x < 72 ||
           point.x > size.x - 72 ||
           point.y < 110 ||
-          point.y > size.y - 112
+          point.y > size.y - 165
         )
           continue;
         if (
@@ -221,7 +221,9 @@ export default function CityMap({
     <>
       <div ref={el} className="geo" aria-label="Interactive ward map" />
       {state !== "ready" && (
-        <div className="map-state">
+        <div
+          className={state === "loading" ? "map-state skeleton" : "map-state"}
+        >
           {state === "loading" ? (
             "Loading boundaries…"
           ) : (
