@@ -8,9 +8,9 @@ FastAPI loads the published satellite data automatically. The website shows ward
 
 See [satellite and community setup](FIELD_GUIDE.md) for the free-service limits, location reviews, private photos, volunteers and impact reports.
 
-Choose **Latest**, select a ward and open **Potential planting sites**. Select a numbered spot for its coordinates, satellite readings and directions. Pins are places to inspect. Check access, safety, ecology and permission locally. When registering from a pin, confirm your visit and permission. Only the owner and administrators see which pin is attached to a drive.
+Select a ward to see satellite imagery inside its boundary. Nearby wards keep their heat or green cover colours. Checkmarked planting pins are available community suggestions approved by an administrator. Select a pin for coordinates and directions. Confirm on-site conditions and permission before registering a drive.
 
-The first successful full **Refresh Landsat** run with this version adds the screening layer. Older releases and wards without qualifying spots show a message. Current `/areas` rows expose `candidates` when screened, with dates and sources under `/layers` → `screening`. See [the screening rules](LANDSAT.md#field-checks-inside-a-ward).
+Use **Suggest a location** to submit a point. An administrator can approve it in **Drives → Approvals → Location reviews**. Map pins come from the database, independently of the satellite update schedule.
 
 ## First run on Windows, macOS or Linux
 

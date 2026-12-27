@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { CloudSun, Satellite, MapPin, TreeDeciduous, Map } from "lucide-react";
 import { request, type Session } from "./driveApi";
 import type { Publication, Ward } from "./WardCoverage";
-import { directions, type DriveSpot } from "./SurveySpots";
+import { directions, type DriveSpot } from "./locations";
 import "./field.css";
 
 export type Location = {
@@ -231,34 +231,127 @@ function contains(g: Guide, x: number, y: number) {
     }, false),
   );
 }
+export function WardView({
+  data,
+  heat,
+  opacity,
+  setOpacity,
+}: {
+  data: Publication;
+  heat: boolean;
+  opacity: number;
+  setOpacity: (n: number) => void;
+}) {
+  return (
+    <div className="field-tools ward-view">
+      {data.backdrop ? (
+        <>
+          <div className="view-buttons">
+            {[
+              ["Ward", 1],
+              ["Satellite", 0],
+              ["Hybrid", 0.45],
+            ].map(([title, value]) => (
+              <button
+                key={title}
+                aria-pressed={
+                  title === "Hybrid"
+                    ? opacity > 0 && opacity < 1
+                    : opacity === value
+                }
+                onClick={() => {
+                  setOpacity(Number(value));
+                  scrollMap();
+                }}
+              >
+                {title === "Satellite" && <Satellite size={16} />}
+                {title}
+              </button>
+            ))}
+          </div>
+          {opacity > 0 && opacity < 1 && (
+            <label>
+              {heat ? "Heat" : "Green cover"} opacity ·{" "}
+              {Math.round(opacity * 100)}%
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(opacity * 100)}
+                onChange={(e) => setOpacity(+e.target.value / 100)}
+              />
+            </label>
+          )}
+          {data.period !== "current" && (
+            <small>Background shows recent imagery.</small>
+          )}
+        </>
+      ) : (
+        <p>Satellite background unavailable in this release.</p>
+      )}
+    </div>
+  );
+}
+
+export function ApprovedLocations({
+  approved,
+  focus,
+  start,
+}: {
+  approved: Location[];
+  focus: (p: Location) => void;
+  start: (p: DriveSpot) => void;
+}) {
+  if (!approved.length) return null;
+  return (
+    <section className="field-tools">
+      <details className="approved-places" open={approved.length < 3}>
+        <summary>Approved locations · {approved.length}</summary>
+        {approved.map((p) => (
+          <article key={p.id}>
+            <button
+              onClick={() => {
+                focus({ ...p });
+                scrollMap();
+              }}
+            >
+              <MapPin size={16} />
+              {p.kind} · Show on map
+            </button>
+            <a href={directions(p)} target="_blank" rel="noreferrer">
+              Directions ↗
+            </a>
+            <button onClick={() => start({ id: p.id, lat: p.lat, lon: p.lon })}>
+              Register at this location
+            </button>
+          </article>
+        ))}
+      </details>
+    </section>
+  );
+}
 export function WardTools({
   data,
   ward,
   session,
   signIn,
-  opacity,
-  setOpacity,
   point,
-  heat,
+  children,
   publish,
-  focus,
-  start,
 }: {
   data: Publication;
   ward: Ward;
   session?: Session | null;
   signIn?: () => void;
-  opacity: number;
-  setOpacity: (n: number) => void;
   point?: { lat: number; lng: number };
-  heat: boolean;
+  children?: React.ReactNode;
   publish: (a: Location[]) => void;
-  focus: (p: Location) => void;
-  start: (s: DriveSpot) => void;
 }) {
   const [guide, setGuide] = useState<Guide | null>();
+
   const [locations, set] = useState<Location[]>([]);
   const [message, say] = useState("");
+  const [unavailable, setUnavailable] = useState(false);
   const [mapNote, note] = useState("");
   const base = data.base,
     id = ward.id;
@@ -271,21 +364,51 @@ export function WardTools({
       .catch(() => {
         if (!ctrl.signal.aborted) setGuide(null);
       });
-    request<Location[]>(base + "/suggestions", undefined, {
-      signal: ctrl.signal,
-    })
-      .then((rows) =>
-        set((prev) => [
-          ...rows.filter((p) => p.area_id === id),
-          ...prev.filter((p) => p.osm),
-        ]),
-      )
-      .catch(() => {
-        if (!ctrl.signal.aborted) say("Community locations unavailable");
-      });
-    return () => ctrl.abort();
+    let version = 0;
+    async function refresh() {
+      const current = ++version;
+      try {
+        const rows = await request<Location[]>(
+          base + "/suggestions?area_id=" + encodeURIComponent(id),
+          undefined,
+          { signal: ctrl.signal },
+        );
+        if (ctrl.signal.aborted || current !== version) return;
+        const approved = rows.filter(
+          (p) => p.area_id === id && p.status === "approved",
+        );
+        set((prev) => {
+          // Approved locations are immutable. Keep open map popups on refresh.
+          const existing = prev.filter((p) => !p.osm);
+          if (
+            existing.length === approved.length &&
+            approved.every((p, i) => p.id === existing[i].id)
+          )
+            return prev;
+          return [...approved, ...prev.filter((p) => p.osm)];
+        });
+        setUnavailable(false);
+      } catch {
+        if (!ctrl.signal.aborted && current === version) setUnavailable(true);
+      }
+    }
+    void refresh();
+    const update = () => {
+      if (!document.hidden) void refresh();
+    };
+    window.addEventListener("focus", update);
+    const timer = window.setInterval(update, 60000);
+    return () => {
+      ctrl.abort();
+      window.removeEventListener("focus", update);
+      clearInterval(timer);
+    };
   }, [base, id]);
-  useEffect(() => publish(locations), [locations, publish]);
+
+  useEffect(
+    () => publish(locations.filter((p) => !p.osm && p.status === "approved")),
+    [locations, publish],
+  );
   async function parks() {
     if (!guide) return;
     const [w, s, e, n] = guide.bounds;
@@ -361,111 +484,6 @@ export function WardTools({
   }
   return (
     <section className="field-tools">
-      <h2>{ward.name}</h2>
-      {data.backdrop ? (
-        <>
-          <div className="view-buttons">
-            {[
-              ["Ward", 1],
-              ["Satellite", 0],
-              ["Hybrid", 0.45],
-            ].map(([title, value]) => (
-              <button
-                key={title}
-                aria-pressed={
-                  title === "Hybrid"
-                    ? opacity > 0 && opacity < 1
-                    : opacity === value
-                }
-                onClick={() => {
-                  setOpacity(Number(value));
-                  scrollMap();
-                }}
-              >
-                {title === "Satellite" && <Satellite size={16} />}
-                {title}
-              </button>
-            ))}
-          </div>
-          <label>
-            {heat ? "Heat" : "Green cover"} opacity ·{" "}
-            {Math.round(opacity * 100)}%
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={Math.round(opacity * 100)}
-              onChange={(e) => setOpacity(+e.target.value / 100)}
-            />
-          </label>
-          <small>
-            Recent satellite background stays fixed across years. Clouds can
-            leave gaps.
-          </small>
-        </>
-      ) : (
-        <p>Satellite background unavailable in this release.</p>
-      )}
-      {guide ? (
-        <>
-          <Weather guide={guide} />
-          <Species guide={guide} />
-        </>
-      ) : guide === null ? (
-        <p>Local guide unavailable</p>
-      ) : null}
-      <details>
-        <summary>
-          <Map /> Community & mapped spaces
-        </summary>
-        {!locations.length && <p>No approved community pins loaded.</p>}
-        <button
-          disabled={!guide || mapNote.startsWith("Loading")}
-          onClick={parks}
-        >
-          Find nearby park centres
-        </button>
-        <p>
-          {mapNote}{" "}
-          <a href="https://www.openstreetmap.org/copyright">
-            © OpenStreetMap contributors · ODbL
-          </a>
-        </p>
-        {locations.map((p) => (
-          <article key={p.id}>
-            <b>{p.kind}</b> ·{" "}
-            {p.osm ? "Park map centre" : "Community · reviewed"}
-            <br />
-            <button
-              onClick={() => {
-                focus({ ...p });
-                scrollMap();
-              }}
-            >
-              Show on map
-            </button>{" "}
-            ·{" "}
-            <a
-              href={
-                p.osm
-                  ? "https://www.openstreetmap.org/way/" + p.id
-                  : directions(p)
-              }
-            >
-              Open ↗
-            </a>
-            {!p.osm && (
-              <button
-                onClick={() =>
-                  start({ ...p, community: true, release: data.release })
-                }
-              >
-                Register at this location
-              </button>
-            )}
-          </article>
-        ))}
-      </details>
       <details>
         <summary>
           <MapPin /> Suggest a location
@@ -543,7 +561,50 @@ export function WardTools({
           </form>
         )}
       </details>
+      {unavailable && (
+        <p role="status">Unable to refresh approved locations.</p>
+      )}
       {message && <p role="status">{message}</p>}
+      {children}
+      <h3>More about this ward</h3>
+      {guide ? (
+        <>
+          <Weather guide={guide} />
+          <Species guide={guide} />
+        </>
+      ) : guide === null ? (
+        <p>Local guide unavailable</p>
+      ) : null}
+      <details>
+        <summary>
+          <Map /> Nearby parks
+        </summary>
+        <button
+          disabled={!guide || mapNote.startsWith("Loading")}
+          onClick={parks}
+        >
+          Find nearby park centres
+        </button>
+        <p>
+          {mapNote}{" "}
+          <a href="https://www.openstreetmap.org/copyright">
+            © OpenStreetMap contributors · ODbL
+          </a>
+        </p>
+        {locations
+          .filter((p) => p.osm)
+          .map((p) => (
+            <article key={p.id}>
+              <a
+                href={"https://www.openstreetmap.org/way/" + p.id}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {p.kind} ↗
+              </a>
+            </article>
+          ))}
+      </details>
     </section>
   );
 }

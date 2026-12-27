@@ -312,63 +312,6 @@ def test_low_ndvi_includes_ties_but_excludes_city_and_missing():
     assert low_vegetation(rows) == {0, 1, 11}
 
 
-def test_private_survey_point(api, tmp_path):
-    import json
-
-    from shapely.geometry import shape
-
-    from . import maps
-
-    client, root = api
-    snapshot = maps.Snapshot(ROOT / "config", tmp_path, root.split("/")[-1])
-    ward, other = list(snapshot.wards)[:2]
-    p = shape(snapshot.wards[ward]["geometry"]).representative_point()
-    snapshot.publication = {"release": "test"}
-    snapshot.meta = {"screening": True}
-    snapshot.folder = tmp_path
-    (tmp_path / "candidates.json").write_text(
-        json.dumps({ward: [{"id": "point", "lon": p.x, "lat": p.y}], other: []})
-    )
-    client.app.dependency_overrides[maps.city_snapshot] = lambda: snapshot
-    client.app.dependency_overrides[auth.identify] = lambda: auth.User("owner", False)
-    candidate = {"id": "point", "release": "test", "field_verified": True}
-    payload = {
-        "request_id": str(uuid4()),
-        "area_id": ward,
-        "target": 1,
-        "title": "Test",
-        "planned_on": date.today().isoformat(),
-        "candidate": candidate,
-    }
-    path = root + "/drives"
-    for changes, status in [
-        ({"release": "old"}, 409),
-        ({"field_verified": False}, 422),
-        ({"id": "unknown"}, 422),
-        ({"lon": 0}, 422),
-    ]:
-        assert (
-            client.post(
-                path, json=dict(payload, candidate={**candidate, **changes})
-            ).status_code
-            == status
-        )
-    assert client.post(path, json=dict(payload, area_id=other)).status_code == 422
-    response = client.post(path, json=payload)
-    assert response.status_code == 201, response.text
-    drive = response.json()
-    assert drive["candidate"]["lat"] == p.y
-    client.app.dependency_overrides[auth.identify] = lambda: auth.User("admin", True)
-    assert (
-        client.post(
-            root + "/admin/drives/" + drive["id"] + "/approve", json={"revision": 1}
-        ).status_code
-        == 200
-    )
-    public = client.get(path + "/" + drive["id"])
-    assert public.status_code == 200 and "candidate" not in public.json()
-
-
 def test_screening_manifest(tmp_path):
     import hashlib
     import json
@@ -445,11 +388,14 @@ def test_community_review_volunteers_and_photos(api):
     review = root + "/admin/suggestions/" + suggestion
     assert client.post(url, json=point).status_code == 409
     assert client.get(url).json() == []
-    assert client.post(review, json={"status": "inspected"}).status_code == 403
-    login("review", True)
-    assert client.post(review, json={"status": "approved"}).status_code == 409
-    for status in ["inspected", "approved"]:
-        assert client.post(review, json={"status": status}).status_code == 200
+    approval = {"status": "approved", "verified": True}
+    assert client.post(review, json=approval).status_code == 403
+    login("owner", True)
+    assert client.post(review, json={"status": "approved"}).status_code == 422
+    assert client.post(review, json=approval).status_code == 200
+    assert client.post(review, json=approval).status_code == 409
+    assert client.get(url, params={"area_id": ward}).json()[0]["id"] == suggestion
+    assert client.get(url, params={"area_id": "other"}).json() == []
     assert "notes" not in client.get(url).json()[0]
     login("owner")
     day = date.today().isoformat()
@@ -511,6 +457,7 @@ def test_community_review_volunteers_and_photos(api):
     )
     login("volunteer")
     assert "suggestion" not in client.get(drive).json()
+    assert "candidate" not in client.get(drive).json()
     assert client.post(drive + "/join", json={"name": "Alias"}).status_code == 200
     assert client.post(drive + "/leave").status_code == 200
     assert client.post(drive + "/join", json={"name": "Alias"}).status_code == 200

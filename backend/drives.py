@@ -23,7 +23,6 @@ from sqlalchemy import (
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 
-from . import candidates
 from .auth import Admin, Current
 from .maps import LIMIT, OFFSET, S
 from .raster import change
@@ -94,18 +93,11 @@ Group = Literal["Students", "Residents", "Organisations", "Campuses"]
 CHECK_DAYS = 90
 
 
-class SurveyPoint(Strict):
-    release: str
-    id: str
-    field_verified: Literal[True]
-
-
 class Registration(Strict):
     capacity: int | None = Field(None, gt=0, le=10000)
     meeting: str = Field("", max_length=150)
     suggestion: str | None = None
     permission: Literal[True] | None = None
-    candidate: SurveyPoint | None = None
     participants: list[Group] = Field(default_factory=list, max_length=4)
     request_id: UUID
     title: str = Field(min_length=1, max_length=120)
@@ -251,7 +243,6 @@ def register(s: S, user: Current, body: Registration, db=DB):
         if (
             not place
             or not body.permission
-            or body.candidate
             or place.details["area_id"] != body.area_id
             or (
                 body.footprint
@@ -267,39 +258,10 @@ def register(s: S, user: Current, body: Registration, db=DB):
             .values(status="reserved")
         ).rowcount:
             raise HTTPException(409, "Location already reserved")
-    point = None
-    if body.candidate:
-        if body.candidate.release != s.publication.get("release") or not s.meta.get(
-            "screening"
-        ):
-            raise HTTPException(409, "Map updated. Select the spot again.")
-        point = next(
-            (
-                p
-                for p in candidates.load(s.folder)[body.area_id]
-                if p["id"] == body.candidate.id
-            ),
-            None,
-        )
-        if not point or (
-            body.footprint
-            and not shape(body.footprint.model_dump()).covers(
-                Point(point["lon"], point["lat"])
-            )
-        ):
-            raise HTTPException(
-                422, "Choose a spot inside the selected ward and site boundary."
-            )
     key = uuid4().hex
     details = {
         **body.model_dump(mode="json", exclude={"request_id"}),
-        "candidate": {
-            **body.candidate.model_dump(),
-            "lat": point["lat"],
-            "lon": point["lon"],
-        }
-        if point
-        else (
+        "candidate": (
             {
                 "id": place.id,
                 "lat": place.details["lat"],

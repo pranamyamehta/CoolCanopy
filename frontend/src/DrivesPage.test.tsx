@@ -204,7 +204,7 @@ it("shows groups and recurring checks for approved planted drives", async () => 
   ).toBe("/test/drives/test/checks.ics");
 });
 
-it("requires field verification and sends only a release and spot reference", () => {
+it("requires field verification and sends only an approved location reference", () => {
   const save = vi.fn();
   render(
     <Register
@@ -213,7 +213,7 @@ it("requires field verification and sends only a release and spot reference", ()
       save={save}
       close={vi.fn()}
       busy={false}
-      initialSpot={{ id: "test", release: "version", lat: 0, lon: 0 }}
+      initialSpot={{ id: "test", lat: 0, lon: 0 }}
     />,
   );
   fill("Drive name", "Test record");
@@ -225,11 +225,11 @@ it("requires field verification and sends only a release and spot reference", ()
   expect(save).not.toHaveBeenCalled();
   fireEvent.click(screen.getByLabelText(/I inspected/));
   click("Submit for approval");
-  expect(save.mock.calls[0][1].candidate).toEqual({
-    id: "test",
-    release: "version",
-    field_verified: true,
+  expect(save.mock.calls[0][1]).toMatchObject({
+    suggestion: "test",
+    permission: true,
   });
+  expect(save.mock.calls[0][1]).not.toHaveProperty("candidate");
 });
 
 it("keeps public volunteer names private and exposes a certificate only after attendance", async () => {
@@ -274,11 +274,9 @@ it("registers a community pin separately from an Earth Engine candidate", () => 
       area="a"
       wards={[area]}
       initialSpot={{
-        community: true,
         id: "park",
         lat: 0,
         lon: 0,
-        release: "test",
       }}
       save={save}
       close={vi.fn()}
@@ -299,6 +297,5 @@ it("registers a community pin separately from an Earth Engine candidate", () => 
     permission: true,
     capacity: 15,
     meeting: "Gate",
-    candidate: undefined,
   });
 });

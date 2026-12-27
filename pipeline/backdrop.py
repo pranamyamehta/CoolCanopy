@@ -4,7 +4,8 @@ from datetime import timedelta
 
 import ee
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
+from rasterio.enums import Resampling
 from rasterio.transform import array_bounds
 from rasterio.warp import calculate_default_transform, reproject, transform_bounds
 
@@ -48,10 +49,19 @@ def encode(tile, affine, crs, path):
         src_crs=crs,
         dst_transform=target,
         dst_crs="EPSG:3857",
+        src_alpha=4,
+        dst_alpha=4,
+        resampling=Resampling.cubic,
     )
     if not rgba[3].any():
         return None
-    Image.fromarray(rgba.transpose(1, 2, 0)).save(path, quality=85)
+    # Gentle local contrast for display only. Never sharpen the coverage mask.
+    image = Image.fromarray(rgba.transpose(1, 2, 0))
+    enhanced = image.convert("RGB").filter(
+        ImageFilter.UnsharpMask(radius=1.2, percent=65, threshold=4)
+    )
+    enhanced.putalpha(image.getchannel("A"))
+    enhanced.save(path, quality=95, method=5)
     return transform_bounds(
         "EPSG:3857", "EPSG:4326", *array_bounds(height, width, target)
     )

@@ -1242,13 +1242,9 @@ th {
     animation: breath 3s ease-in-out infinite;
   }
   @media (hover: hover) {
-    .geo path[data-ward]:hover {
-      transform: translateY(-2px);
+    .geo:not(.zooming) path[data-ward]:hover {
       filter: drop-shadow(0 3px 3px #1b342f88) drop-shadow(0 0 2px #fff);
       stroke-width: 2.5px;
-      transition:
-        transform 0.16s ease,
-        filter 0.16s;
     }
   }
 }
@@ -1559,60 +1555,6 @@ summary {
   color: var(--accent);
 }
 
-.survey-spots {
-  margin-block: 12px;
-  padding: 14px;
-  border-radius: 16px;
-  background: var(--canvas);
-  font-size: 14px;
-  overflow-wrap: anywhere;
-}
-.survey-spots h2,
-.survey-spots a,
-.spot-options {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.survey-spots p,
-.survey-spots details,
-.survey-spots a,
-.spot-options {
-  margin-block: 10px;
-}
-.survey-spots a,
-.survey-spots summary,
-.survey-spots > button {
-  color: var(--accent);
-  font-weight: 700;
-  cursor: pointer;
-}
-.spot-options button {
-  background: var(--surface);
-  border-radius: 12px;
-  padding: 10px 4px;
-  flex: 1;
-  font-weight: 700;
-}
-.spot-options button[aria-pressed="true"] {
-  background: var(--accent);
-  color: var(--surface);
-}
-.geo .survey-pin {
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  border: 3px solid white;
-  color: #fff;
-  background: #174c3b;
-  box-shadow: 0 1px 6px #0006;
-  font-weight: 800;
-  font-size: 15px;
-}
-.geo .survey-pin.chosen {
-  outline: 3px solid #1a3149;
-  background: #174483;
-}
 .drives-wrap .verified-spot {
   display: flex;
   align-items: flex-start;

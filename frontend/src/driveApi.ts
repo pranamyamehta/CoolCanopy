@@ -17,7 +17,7 @@ export type Drive = {
   capacity?: number;
   meeting?: string;
   suggestion?: string;
-  candidate?: import("./SurveySpots").DriveSpot | null;
+  candidate?: import("./locations").DriveSpot | null;
   participants?: (typeof groups)[number][];
   follow_up?: {
     kind: "Status" | "Survival";
