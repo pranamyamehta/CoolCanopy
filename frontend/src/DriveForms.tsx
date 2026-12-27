@@ -1,4 +1,4 @@
-import { coordinates, type DriveSpot } from "./SurveySpots";
+import { coordinates, type DriveSpot } from "./locations";
 import { useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, Check, ShieldCheck } from "lucide-react";
 import { Button } from "./components/ui/button";
@@ -138,18 +138,10 @@ export function Register({
         request_id: id,
         capacity: capacity ? Number(capacity) : undefined,
         meeting: capacity ? meeting.trim() : undefined,
-        suggestion: spot?.community ? spot.id : undefined,
-        permission: spot?.community
+        suggestion: spot?.id,
+        permission: spot
           ? new FormData(e.currentTarget).has("verified")
           : undefined,
-        candidate:
-          spot && !spot.community
-            ? {
-                id: spot.id,
-                release: spot.release,
-                field_verified: new FormData(e.currentTarget).has("verified"),
-              }
-            : undefined,
         title: title.trim(),
         area_id: ward,
         planned_on: date,

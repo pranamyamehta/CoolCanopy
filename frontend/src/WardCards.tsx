@@ -204,6 +204,8 @@ function Quality({ ward, history }: { ward: Ward; history: Season[] }) {
 }
 
 export function WardCards({
+  children,
+  locations,
   data,
   ward,
   heat,
@@ -211,6 +213,8 @@ export function WardCards({
   data: Publication;
   ward: Ward;
   heat: boolean;
+  children?: React.ReactNode;
+  locations?: React.ReactNode;
 }) {
   const [others, setOthers] = useState<string[]>(() => {
     const params = new URLSearchParams(location.search);
@@ -296,6 +300,7 @@ export function WardCards({
   return (
     <section className="ward-cards">
       <h1>{wards.length === 1 ? ward.name : "Compare wards"}</h1>
+      {children}
       <div className="compare">
         <GitCompareArrows size={18} />
         <select
@@ -313,39 +318,6 @@ export function WardCards({
         </select>
       </div>
       {wards.length > 1 && <h2 aria-live="polite">{headline(wards, heat)}</h2>}
-      <p className="period-note">
-        {data.period === "current" ? "Latest" : data.period + " season"} · City
-        average {reading(data.municipality, true)} · NDVI{" "}
-        {reading(data.municipality, false)}
-      </p>
-      {info === null ? (
-        <button
-          className="back"
-          onClick={() => {
-            setResult(undefined);
-            again(retry + 1);
-          }}
-        >
-          History and ranks unavailable · Retry
-        </button>
-      ) : !info ? (
-        <div
-          role="status"
-          aria-label="Loading ward history"
-          className="skeleton"
-        />
-      ) : history.length > 1 && byYear.has("2021") ? (
-        <p className="period-note">
-          Change since 2021 · {shortDate("2021-" + info.start).slice(0, -5)} –{" "}
-          {shortDate("2021-" + info.end).slice(0, -5)} each year
-        </p>
-      ) : (
-        <p>
-          {data.period === "2021"
-            ? "2021 is the baseline."
-            : "No matching seasons to compare."}
-        </p>
-      )}
       {wards.map((w) => {
         const value = temp(w);
         const rank = info?.priority[w.id];
@@ -401,6 +373,7 @@ export function WardCards({
                 </b>
               </span>
             </div>
+            {ward.id === w.id && locations}
             <Quality ward={w} history={history} />
             {w.low_vegetation && (
               <p className="text-sm font-bold">
@@ -459,6 +432,39 @@ export function WardCards({
           </article>
         );
       })}
+      <p className="period-note">
+        {data.period === "current" ? "Latest" : data.period + " season"} · City
+        average {reading(data.municipality, true)} · NDVI{" "}
+        {reading(data.municipality, false)}
+      </p>
+      {info === null ? (
+        <button
+          className="back"
+          onClick={() => {
+            setResult(undefined);
+            again(retry + 1);
+          }}
+        >
+          History and ranks unavailable · Retry
+        </button>
+      ) : !info ? (
+        <div
+          role="status"
+          aria-label="Loading ward history"
+          className="skeleton"
+        />
+      ) : history.length > 1 && byYear.has("2021") ? (
+        <p className="period-note">
+          Change since 2021 · {shortDate("2021-" + info.start).slice(0, -5)} –{" "}
+          {shortDate("2021-" + info.end).slice(0, -5)} each year
+        </p>
+      ) : (
+        <p>
+          {data.period === "2021"
+            ? "2021 is the baseline."
+            : "No matching seasons to compare."}
+        </p>
+      )}
       <Downloads data={data} ids={wards.map((w) => w.id)} />
       <div className="plant-guide">
         <h2>

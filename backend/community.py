@@ -123,8 +123,12 @@ def suggestions(db, s, where, private):
 
 
 @router.get("/suggestions")
-def published(s: S, db=DB):
-    return suggestions(db, s, places.c.status == "approved", False)
+def published(s: S, response: Response, area_id: str | None = None, db=DB):
+    response.headers["Cache-Control"] = "no-store"
+    where = places.c.status == "approved"
+    if area_id is not None:
+        where &= places.c.details["area_id"].as_string() == area_id
+    return suggestions(db, s, where, False)
 
 
 @router.get("/me/suggestions")
@@ -140,7 +144,8 @@ def review_list(s: S, user: Admin, db=DB):
 
 
 class Decision(Strict):
-    status: Literal["inspected", "approved", "rejected"]
+    status: Literal["approved", "rejected"]
+    verified: Literal[True] | None = None
 
 
 @router.post("/admin/suggestions/{key}")
@@ -148,10 +153,14 @@ def review(s: S, user: Admin, key: str, body: Decision, db=DB):
     row = db.execute(
         select(places).where(places.c.city == s.city, places.c.id == key)
     ).first()
-    if not row or row.owner == user.subject:
-        raise HTTPException(403, "Another administrator must review this location")
+    if not row:
+        raise HTTPException(404, "Unknown location")
+    if body.status == "approved" and not body.verified:
+        raise HTTPException(
+            422, "Confirm the site inspection, safety and permission first"
+        )
     if body.status not in {
-        "pending": ["inspected", "rejected"],
+        "pending": ["approved", "rejected"],
         "inspected": ["approved", "rejected"],
         "approved": ["rejected"],
     }.get(row.status, []):

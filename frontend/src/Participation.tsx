@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { type Session, type Drive, request } from "./driveApi";
-import { directions, coordinates } from "./SurveySpots";
+import { directions, coordinates } from "./locations";
 import type { Location } from "./WardTools";
 import "./field.css";
 
@@ -195,11 +195,9 @@ export function Participation({
                 )}
                 {role === "admin" && (
                   <div>
-                    {(p.status === "pending"
-                      ? ["inspected", "rejected"]
-                      : p.status === "inspected"
-                        ? ["approved", "rejected"]
-                        : ["rejected"]
+                    {(p.status !== "approved"
+                      ? ["approved", "rejected"]
+                      : ["rejected"]
                     ).map((status) => (
                       <button
                         key={status}
@@ -208,10 +206,8 @@ export function Participation({
                           if (
                             window.confirm(
                               status === "approved"
-                                ? "Permission and safety confirmed? This publishes the pin."
-                                : status === "inspected"
-                                  ? "Has an on-site inspection been completed?"
-                                  : "Remove this suggestion from consideration?",
+                                ? "Confirm an on-site inspection, safety checks and permission to plant. This publishes the pin."
+                                : "Remove this suggestion from consideration?",
                             )
                           )
                             void a.run(
@@ -221,18 +217,20 @@ export function Participation({
                                   a.session?.token,
                                   {
                                     method: "POST",
-                                    body: JSON.stringify({ status }),
+                                    body: JSON.stringify({
+                                      status,
+                                      verified:
+                                        status === "approved"
+                                          ? true
+                                          : undefined,
+                                    }),
                                   },
                                 ),
                               "Location " + status,
                             );
                         }}
                       >
-                        {status === "inspected"
-                          ? "Confirm inspection"
-                          : status === "approved"
-                            ? "Approve & publish"
-                            : "Reject"}
+                        {status === "approved" ? "Approve & publish" : "Reject"}
                       </button>
                     ))}
                   </div>

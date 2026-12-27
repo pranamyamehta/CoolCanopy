@@ -1,6 +1,11 @@
-import { WardTools, type Location } from "./WardTools";
+import {
+  ApprovedLocations,
+  WardView,
+  WardTools,
+  type Location,
+} from "./WardTools";
 import type { Session } from "./driveApi";
-import { SurveySpots, type DriveSpot, type Spot } from "./SurveySpots";
+import type { DriveSpot } from "./locations";
 import { PixelReading } from "./PixelReading";
 import { useList, type Drive, statuses } from "./driveApi";
 import { Count, Timeline } from "./Motion";
@@ -290,9 +295,9 @@ function Priorities({
         <details>
           <summary>How do I find potential sites?</summary>
           <p>
-            Select a ward for possible field checks. Confirmed sites need
-            verified outlines of land available for planting. Check ownership,
-            utilities, soil and space for roots on site.
+            Select a ward to see approved community locations or suggest one for
+            review. Check ownership, utilities, soil and space for roots on
+            site.
           </p>
         </details>
       )}
@@ -358,18 +363,6 @@ export function Explore({
     active && data.backdrop ? (view?.id === active.id ? view.opacity : 0) : 1;
   const [community, setCommunity] = useState<Location[]>([]);
   const [focus, focusLocation] = useState<Location>();
-  const [chosen, choose] = useState<Spot>();
-  const selectedSpot = active?.candidates?.find((s) => s === chosen);
-  const selectPin = useCallback((spot: Spot) => {
-    setPoint(undefined);
-    choose(spot);
-    collapse(false);
-    requestAnimationFrame(() =>
-      document
-        .getElementById("survey-title")
-        ?.scrollIntoView({ block: "nearest" }),
-    );
-  }, []);
   const local = reports.items?.filter(
     (d) => d.approved && d.area_id === active?.id,
   );
@@ -386,7 +379,7 @@ export function Explore({
       : "";
   const pick = useCallback(
     (ward: Ward, location?: { lat: number; lng: number }) => {
-      choose(undefined);
+      setView((prev) => (prev?.id === ward.id ? prev : undefined));
       focusLocation(undefined);
       setPoint(location);
       select(ward.id);
@@ -426,8 +419,6 @@ export function Explore({
           data={data}
           heat={heat}
           active={active}
-          selectedSpot={selectedSpot}
-          selectPin={selectPin}
           opacity={opacity}
           community={community}
           focus={focus}
@@ -521,6 +512,9 @@ export function Explore({
               className="back"
               onClick={() => {
                 setView(undefined);
+                setPoint(undefined);
+                focusLocation(undefined);
+                setCommunity([]);
                 select(null);
               }}
             >
@@ -530,76 +524,75 @@ export function Explore({
           )}
           {active ? (
             <>
+              <WardCards
+                data={data}
+                ward={active}
+                heat={heat}
+                locations={
+                  <ApprovedLocations
+                    approved={community.filter((p) => p.area_id === active.id)}
+                    focus={focusLocation}
+                    start={(spot) => navigate("drives", active.id, true, spot)}
+                  />
+                }
+              >
+                <WardView
+                  data={data}
+                  heat={heat}
+                  opacity={opacity}
+                  setOpacity={(opacity) => setView({ id: active.id, opacity })}
+                />
+                {pixelURL && (
+                  <PixelReading
+                    key={JSON.stringify([
+                      data.cityId,
+                      point?.lat,
+                      point?.lng,
+                      heat,
+                    ])}
+                    url={pixelURL}
+                    heat={heat}
+                    refreshRelease={refreshRelease}
+                  />
+                )}
+              </WardCards>
               <WardTools
                 data={data}
                 ward={active}
                 session={session}
                 signIn={signIn}
-                heat={heat}
-                opacity={opacity}
-                setOpacity={(opacity) => setView({ id: active.id, opacity })}
                 point={point}
                 publish={setCommunity}
-                focus={focusLocation}
-                start={(spot) => navigate("drives", active.id, true, spot)}
-              />
-              {pixelURL && (
-                <PixelReading
-                  key={JSON.stringify([
-                    data.cityId,
-                    point?.lat,
-                    point?.lng,
-                    heat,
-                  ])}
-                  url={pixelURL}
-                  heat={heat}
-                  refreshRelease={refreshRelease}
-                />
-              )}
-              <SurveySpots
-                data={data}
-                ward={active}
-                selected={selectedSpot ?? active.candidates?.[0]}
-                choose={(spot) => {
-                  setPoint(undefined);
-                  choose(spot);
-                  if (matchMedia("(max-width:800px)").matches)
-                    document
-                      .querySelector(".map-wrap")
-                      ?.scrollIntoView({ block: "center" });
-                }}
-                latest={() => changePeriod("current")}
-                start={(spot) => navigate("drives", active.id, true, spot)}
-              />
-              <WardCards data={data} ward={active} heat={heat} />
-              <Button onClick={() => navigate("drives", active.id, true)}>
-                Register a drive here
-              </Button>
-              <h2 className="mt-5">
-                <Sprout />
-                Planting drives
-              </h2>
-              {reports.error ? (
-                <button onClick={reports.reload}>Reload drives</button>
-              ) : !local ? (
-                "Loading…"
-              ) : !local.length ? (
-                <p>No approved drives here yet.</p>
-              ) : (
-                <>
-                  {local.map((d) => (
-                    <p key={d.id}>
-                      {d.title} · {statuses[d.status]}
-                    </p>
-                  ))}
-                  <button
-                    className="back"
-                    onClick={() => navigate("drives", active.id)}
-                  >
-                    View ward drives <ArrowRight size={16} />
-                  </button>
-                </>
-              )}
+              >
+                <Button onClick={() => navigate("drives", active.id, true)}>
+                  Register a drive here
+                </Button>
+                <h2 className="mt-5">
+                  <Sprout />
+                  Planting drives
+                </h2>
+                {reports.error ? (
+                  <button onClick={reports.reload}>Reload drives</button>
+                ) : !local ? (
+                  "Loading…"
+                ) : !local.length ? (
+                  <p>No approved drives here yet.</p>
+                ) : (
+                  <>
+                    {local.map((d) => (
+                      <p key={d.id}>
+                        {d.title} · {statuses[d.status]}
+                      </p>
+                    ))}
+                    <button
+                      className="back"
+                      onClick={() => navigate("drives", active.id)}
+                    >
+                      View ward drives <ArrowRight size={16} />
+                    </button>
+                  </>
+                )}
+              </WardTools>
             </>
           ) : ranked ? (
             <Priorities data={data} pick={pick} />

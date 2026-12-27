@@ -68,19 +68,12 @@ On the first non-audit publication, the workflow samples categorical pixels on a
 
 The release stores counts in land-cover.json, with retrieval time, source, grouping, licence, grid and ward boundary checksum. Publication validates each ward against the configured total coverage minimum. Unknown classes, bad checksums, missing wards and poor coverage stop publication. Subsequent runs reuse the checked baseline. Existing releases without it remain readable. Check **Explore → select a ward → Land cover** after the first publication. CSV and GeoJSON use fractions from 0 to 1, with separately dated land-cover attribution.
 
-## Field checks inside a ward
-
-A full refresh writes `candidates.json` beside `sites.json`. Earlier snapshots without this layer remain usable. The audit path does not generate these points. The city manifest records the screening window, attribution and SHA-256. Publication checks the file, ward IDs, point counts, coordinates, observation dates and value ranges. A failed refresh keeps the last good release.
-
-- [Google Dynamic World V1](https://developers.google.com/earth-engine/datasets/catalog/GOOGLE_DYNAMICWORLD_V1) provides 10 m class probabilities for the 90 days through the cutoff, licensed under CC BY 4.0. This dataset is produced for the Dynamic World Project by Google in partnership with National Geographic Society and the World Resources Institute. Contains modified Copernicus Sentinel data [2015-present].
-- [Google Open Buildings v3](https://developers.google.com/earth-engine/datasets/catalog/GOOGLE_Research_open-buildings_v3_polygons), May 2023, CC BY 4.0, supplies mapped building exclusions. Coverage may be incomplete or outdated. The screen requires building records in the city bounding box.
-- Each 30 m Landsat cell needs recent ground surface temperature and NDVI. All nine aligned 10 m samples need at least three valid observations, mean grass probability of at least 0.5 and no mapped building. Reject any sample with a probability of 0.5 or more for built area, water, trees, crops or flooded vegetation on any observed date.
-- Within each ward, rank qualifying cells by equally weighted heat and inverse NDVI ranks, averaging ties. Take at most three centres in order, at least 150 m apart within the ward. Equal scores use grid traversal order. These are screening defaults, not validated suitability thresholds. A centre inside a ward does not guarantee that the whole patch is inside it.
-
-Check ownership and lawful access before visiting. Confirm roads, utilities, current use, native grassland, habitat, soil, water and space for roots with local experts. No land rights, safe planting position or tree count can be inferred from a pin. A drive still needs a measured footprint for temperature analysis.
-
-## Satellite background and exploratory samples
+## Satellite background
 
 Full builds now also query [Copernicus Sentinel-2 SR Harmonized](https://developers.google.com/earth-engine/datasets/catalog/COPERNICUS_S2_SR_HARMONIZED) over the latest 90 local calendar days. The background is a median of visible bands B4, B3 and B2 using scene classes 4–6, rendered at 10 m and reprojected to Web Mercator for Leaflet. It includes water for visual context. Transparent pixels indicate unavailable imagery. Contains modified Copernicus Sentinel data for the dates in the release, under Copernicus free, full and open access terms. The background stays fixed for historical views. Do not use it to date a change, infer land ownership, or identify individual trees.
 
-The original 30 m screen above runs first. Where fewer than three points qualify, additional **experimental** leads use 20 m squares or the central 10 m sample within an aligned Landsat cell. All constituent samples must pass the same per-sample Dynamic World and building checks. Larger patches take precedence. Ranking within a size uses the existing heat and NDVI method, retaining the 150 m separation. `sample_m` records the width. A missing width on an old release means 30 m. The smaller patches have more uncertainty and need field validation. Temperature values retain Landsat's original spatial limitations. No city or ward coverage thresholds changed.
+The map clips each image to the selected ward in Web Mercator. Contrast and saturation affect only the visual background. New releases use cubic resampling, mild sharpening and higher-quality WebP encoding. These steps preserve the original 10 m resolution and do not affect measured temperature, NDVI, coverage or rankings.
+
+## Planting locations
+
+Only administrator-approved community suggestions are displayed as available planting pins. The pipeline no longer generates automated planting points. Older releases with a candidates file still undergo integrity validation, but the app ignores those points. Check ownership, utilities, ecology and planting permission locally.

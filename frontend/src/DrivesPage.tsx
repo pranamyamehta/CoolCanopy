@@ -4,7 +4,7 @@ import {
   Volunteer,
   useParticipation,
 } from "./Participation";
-import { coordinates, directions, type DriveSpot } from "./SurveySpots";
+import { coordinates, directions, type DriveSpot } from "./locations";
 import { Temperature } from "./Temperature";
 import { useState, useEffect, useRef } from "react";
 import {

@@ -1,4 +1,5 @@
-import type { Spot } from "./SurveySpots";
+import { directions, coordinates } from "./locations";
+import { wardClip } from "./wardClip";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -37,8 +38,6 @@ type Props = {
   period: string;
   heat: boolean;
   active?: Ward;
-  selectedSpot?: Spot;
-  selectPin: (s: Spot) => void;
   pick: (w: Ward, point?: { lat: number; lng: number }) => void;
   about: () => void;
 };
@@ -52,8 +51,6 @@ export default function CityMap({
   data,
   heat,
   active,
-  selectedSpot,
-  selectPin,
   pick,
   about,
   period,
@@ -69,8 +66,11 @@ export default function CityMap({
   const [showAge, setAge] = useState(false);
   const [tileError, setTileError] = useState(false);
   const [failed, setFailed] = useState("");
+  const photoKey = data.release + "/" + active?.id;
+  const [loaded, setLoaded] = useState("");
   const showPhoto =
-    opacity < 1 && !!active && !!data.backdrop && failed !== data.release;
+    opacity < 1 && !!active && !!data.backdrop && failed !== photoKey;
+  const visible = showPhoto && loaded === photoKey;
   const tiles =
     data.base +
     "/layers/" +
@@ -126,50 +126,94 @@ export default function CityMap({
       heat,
       active,
       pick,
-      opacity: showPhoto ? opacity : 1,
+      community,
+      opacity: visible ? opacity : 1,
     });
-  }, [geo, reduced, data, heat, active, pick, opacity, showPhoto]);
+  }, [geo, reduced, data, heat, active, pick, opacity, visible, community]);
   useEffect(() => {
     const m = map.current;
     if (!m || !showPhoto || !data.backdrop || !active || !geo) return;
     const f = geo.features.features.find((f) => f.properties?.id === active.id);
     if (!f) return;
-    const ward = L.geoJSON(f).getBounds().pad(0.35);
+    if (f.geometry.type !== "Polygon" && f.geometry.type !== "MultiPolygon")
+      return;
+    const ward = L.geoJSON(f).getBounds();
     const group = L.layerGroup().addTo(m);
+    let pending = 0;
     for (const frame of data.backdrop.frames) {
       const [west, south, east, north] = frame.bounds;
       const bounds = L.latLngBounds([south, west], [north, east]);
-      if (bounds.intersects(ward))
-        L.imageOverlay(
+      if (bounds.intersects(ward)) {
+        pending++;
+        const overlay = L.imageOverlay(
           data.base + "/backdrop/" + frame.file + "?release=" + data.release,
           bounds,
-          { pane: "tilePane" },
+          { pane: "tilePane", className: "ward-imagery" },
         )
-          .on("error", () => setFailed(data.release))
+          .on("load", () => {
+            if (m.hasLayer(group) && --pending === 0) setLoaded(photoKey);
+          })
+          .on("error", () => {
+            if (m.hasLayer(group)) setFailed(photoKey);
+          })
           .addTo(group);
+        const image = overlay.getElement();
+        if (image) image.style.clipPath = wardClip(f.geometry, bounds);
+      }
     }
-    if (!group.getLayers().length) setFailed(data.release);
+    if (!pending) setFailed(photoKey);
     return () => {
       group.clearLayers();
       group.remove();
     };
-  }, [geo, reduced, showPhoto, active, data.backdrop, data.release, data.base]);
+  }, [
+    geo,
+    reduced,
+    showPhoto,
+    active,
+    photoKey,
+    data.backdrop,
+    data.release,
+    data.base,
+  ]);
   useEffect(() => {
     const m = map.current;
     if (!m || !active) return;
     const group = L.layerGroup().addTo(m);
-    for (const p of community.filter((p) => p.area_id === active.id)) {
-      const label = document.createElement("span");
-      label.textContent =
-        p.kind + " · " + (p.osm ? "OpenStreetMap" : "Community");
-      L.circleMarker([p.lat, p.lon], {
-        radius: 9,
-        color: "white",
-        fillColor: p.osm ? "#974b04" : "#0057b8",
-        fillOpacity: 1,
+    for (const p of community.filter(
+      (p) => p.area_id === active.id && p.status === "approved" && !p.osm,
+    )) {
+      const label = "Approved location · " + p.kind;
+      const popup = document.createElement("div");
+      const title = document.createElement("strong");
+      title.textContent = label;
+      const link = document.createElement("a");
+      link.href = directions(p);
+      link.target = "_blank";
+      link.rel = "noreferrer";
+      link.textContent = "Directions ↗";
+      popup.append(
+        title,
+        document.createElement("br"),
+        coordinates(p),
+        document.createElement("br"),
+        link,
+      );
+      const pin = L.marker([p.lat, p.lon], {
+        title: label,
+        alt: label,
+        zIndexOffset: 2000,
+        icon: L.divIcon({
+          className: "community-pin",
+          html: "<span>✓</span>",
+          iconSize: [36, 42],
+          iconAnchor: [18, 41],
+          popupAnchor: [0, -38],
+        }),
       })
-        .bindPopup(label)
+        .bindPopup(popup)
         .addTo(group);
+      pin.getElement()?.setAttribute("aria-label", label);
     }
     if (point)
       L.circleMarker(point, {
@@ -185,8 +229,11 @@ export default function CityMap({
   }, [geo, reduced, active, community, point]);
   useEffect(() => {
     if (focus && focus.area_id === active?.id)
-      map.current?.stop().setView([focus.lat, focus.lon], 16);
-  }, [focus, active]);
+      map.current?.stop().flyTo([focus.lat, focus.lon], 15, {
+        animate: !reduced,
+        duration: 0.45,
+      });
+  }, [focus, active, reduced]);
 
   useEffect(() => {
     const m = map.current;
@@ -209,44 +256,6 @@ export default function CityMap({
       layer.remove();
     };
   }, [geo, tiles, latest, showAge, reduced]);
-  useEffect(() => {
-    const m = map.current;
-    if (!m || !latest || !active?.candidates?.length) return;
-    const pins = L.layerGroup().addTo(m);
-    active.candidates.forEach((spot, i) => {
-      const title = "Field check spot " + (i + 1);
-      L.marker([spot.lat, spot.lon], {
-        title,
-        alt: title,
-        zIndexOffset: 1500,
-        icon: L.divIcon({
-          className:
-            "survey-pin" +
-            (spot === (selectedSpot ?? active.candidates?.[0])
-              ? " chosen"
-              : ""),
-          html: String(i + 1),
-          iconSize: [32, 32],
-          iconAnchor: [16, 16],
-        }),
-      })
-        .on("click", () => selectPin(spot))
-        .addTo(pins);
-    });
-    return () => {
-      pins.remove();
-    };
-  }, [geo, reduced, latest, active, selectedSpot, selectPin]);
-  useEffect(() => {
-    const m = map.current;
-    if (!m || !selectedSpot || !active?.candidates?.includes(selectedSpot))
-      return;
-    // A user choosing a different numbered pin needs to distinguish nearby spots.
-    m.stop();
-    m.setView([selectedSpot.lat, selectedSpot.lon], Math.max(16, m.getZoom()), {
-      animate: false,
-    });
-  }, [selectedSpot, active]);
   // Drives are public at ward level only. Never infer a planting site.
   const open = useRef(openDrives);
   useLayoutEffect(() => {
@@ -396,7 +405,7 @@ export default function CityMap({
             </span>
           </span>
         )}
-        {!showPhoto && failed === data.release && (
+        {!showPhoto && failed === photoKey && (
           <small>Imagery unavailable · showing ward colours</small>
         )}
         {(!showPhoto || opacity > 0) && (
@@ -443,7 +452,10 @@ export default function CityMap({
   );
 }
 
-type View = Pick<Props, "opacity" | "data" | "heat" | "active" | "pick">;
+type View = Pick<
+  Props,
+  "community" | "opacity" | "data" | "heat" | "active" | "pick"
+>;
 
 // A single Leaflet instance owns the projected geometry throughout playback.
 function createScene(
@@ -479,7 +491,11 @@ function createScene(
   }).addTo(m);
   const all = group.getBounds();
   const bottom = () =>
-    el.parentElement?.querySelector(".timeline") ? 188 : 120;
+    el.parentElement?.querySelector(".timeline")
+      ? current?.active
+        ? 211
+        : 188
+      : 120;
   let baseZoom = 1;
   function padding(): L.FitBoundsOptions {
     const small = m.getSize().x < 600;
@@ -516,6 +532,7 @@ function createScene(
     const { heat, active } = current;
     const anchors: { ward: Ward; pos: L.LatLng }[] = [];
     for (const [id, polygon] of paths) {
+      if (active && id !== active.id) continue;
       const ward = wards.get(id);
       if (ward)
         anchors.push({
@@ -557,6 +574,17 @@ function createScene(
       boxes.push(point);
       const label = document.createElement("div");
       label.className = "map-tag" + (main ? " featured" : "");
+      if (
+        active &&
+        current.community.some((p) => {
+          if (p.area_id !== active.id) return false;
+          const pin = m.latLngToContainerPoint([p.lat, p.lon]);
+          return (
+            Math.abs(pin.x - point.x) < 95 && Math.abs(pin.y - point.y) < 50
+          );
+        })
+      )
+        label.classList.add("above-pin");
       label.textContent = ward.name;
       const b = document.createElement("b");
       b.textContent = reading(ward, heat);
@@ -579,12 +607,7 @@ function createScene(
   function draw(next: View) {
     const before = current;
     const { data, heat, active } = next;
-    const changed =
-      before &&
-      (before.data !== data ||
-        before.heat !== heat ||
-        before.opacity !== next.opacity ||
-        (next.opacity < 1 && before.active !== active));
+    const changed = before && (before.data !== data || before.heat !== heat);
     const moved = before?.active?.id !== active?.id;
     clearEffects();
     if (changed && !moved && !reduced && before.opacity === next.opacity) {
@@ -594,12 +617,20 @@ function createScene(
     function stroke(id: string, hotspot: boolean) {
       const chosen = active?.id === id;
       return {
-        color: hotspot ? "#211730" : chosen ? "#1256d2" : "#ffffff",
+        fillOpacity: chosen ? next.opacity : 1,
+        color:
+          chosen && next.opacity < 1
+            ? "#ffed66"
+            : hotspot
+              ? "#211730"
+              : chosen
+                ? "#1256d2"
+                : "#ffffff",
         weight: chosen ? 3.5 : hotspot ? 2 : 0.9,
       };
     }
     if (before && !changed) {
-      // Only the two selection strokes can change during a ward flight.
+      // Update only the outgoing and incoming wards when the metric is unchanged.
       for (const ward of [before.active, active]) {
         const path = ward && paths.get(ward.id);
         if (ward && path)
@@ -617,16 +648,8 @@ function createScene(
         if (hotspot) outlined.push(path);
         path.setStyle({
           ...stroke(id, hotspot),
-          opacity: next.opacity < 1 && id !== active?.id ? 0.32 : 1,
-          ...(next.opacity < 1 && id === active?.id
-            ? { color: "#ffef60", weight: 4 }
-            : {}),
-          fillColor:
-            next.opacity < 1 && id !== active?.id
-              ? "#101c2c"
-              : shade(w, heat, limits),
-          fillOpacity:
-            next.opacity < 1 && id !== active?.id ? 0.56 : next.opacity,
+          opacity: 1,
+          fillColor: shade(w, heat, limits),
           dashArray: partial(w) ? "3 3" : "",
         });
         const tip = document.createElement("strong");
@@ -647,12 +670,12 @@ function createScene(
     if (moved) {
       const options = {
         ...padding(),
-        maxZoom: active ? 16 : baseZoom + 2.4,
+        maxZoom: active ? 15 : baseZoom + 2.4,
         animate: !reduced && !!before,
-        duration: 0.55,
+        duration: 0.62,
       };
       pins.clearLayers();
-      m.flyToBounds(focus?.getBounds() ?? all, options);
+      m.stop().flyToBounds(focus?.getBounds() ?? all, options);
     } else {
       refresh();
     }

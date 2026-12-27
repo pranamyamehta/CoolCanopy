@@ -1,4 +1,4 @@
-import type { DriveSpot } from "./SurveySpots";
+import type { DriveSpot } from "./locations";
 import { WardCoverage, type Publication } from "./WardCoverage";
 import { Explore } from "./Explore";
 

@@ -12,7 +12,6 @@ type Metric = {
   mean: number | null;
 };
 export type Ward = {
-  candidates?: import("./SurveySpots").Spot[];
   land_cover?: {
     built_up: number;
     vegetation: number;
@@ -35,16 +34,6 @@ export type Publication = {
     end: string;
     credit: string;
     frames: { file: string; bounds: number[] }[];
-  };
-  screening?: {
-    start: string;
-    end: string;
-    sources: {
-      collection: string;
-      url: string;
-      licence: string;
-      credit: string;
-    }[];
   };
   land_cover_source?: {
     name: string;

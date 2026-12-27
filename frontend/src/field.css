@@ -165,3 +165,98 @@ details.field-tools {
     bottom: 146px;
   }
 }
+.ward-imagery {
+  filter: contrast(1.13) saturate(1.12);
+}
+.geo .community-pin {
+  display: grid;
+  place-items: start center;
+}
+.community-pin span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 3px solid white;
+  border-radius: 50%;
+  background: #006548;
+  box-shadow: 0 2px 8px #0006;
+  color: white;
+  font-size: 18px;
+  font-weight: 900;
+}
+.community-pin::after {
+  content: "";
+  width: 3px;
+  height: 10px;
+  background: #fff;
+  box-shadow: 0 2px 4px #0007;
+}
+.approved-places {
+  background: var(--canvas);
+  border-radius: 15px;
+  padding: 12px;
+}
+.approved-places h3,
+.field-tools h3 {
+  font-weight: 750;
+}
+.approved-places article button:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.ward-view.field-tools {
+  margin: 6px 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .geo path[data-ward] {
+    transition:
+      fill-opacity 0.24s ease-out,
+      stroke 0.18s ease-out,
+      filter 0.16s ease;
+  }
+  .geo.zooming path[data-ward] {
+    transition: none;
+  }
+  .ward-imagery {
+    animation: ward-show 0.32s ease-out both;
+  }
+  .community-pin span {
+    animation: pin-enter 0.28s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .ward-view button {
+    transition:
+      background-color 0.2s,
+      color 0.2s;
+  }
+  @keyframes ward-show {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes pin-enter {
+    from {
+      opacity: 0;
+      transform: translateY(-6px) scale(0.9);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+.geo .above-pin {
+  bottom: 54px;
+}
+.geo .above-pin:after,
+.geo .above-pin:before {
+  display: none;
+}
+.field-tools details.approved-places {
+  padding: 2px 10px;
+  border: 0;
+}
