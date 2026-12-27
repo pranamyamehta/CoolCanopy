@@ -97,6 +97,8 @@ export function Register({
   const [ward, setWard] = useState(area);
   const [date, setDate] = useState("");
   const [participants, setGroups] = useState<string[]>([]);
+  const [capacity, setCapacity] = useState("");
+  const [meeting, setMeeting] = useState("");
   const [target, setTarget] = useState("");
   const [boundary, setBoundary] = useState<{ name: string; polygon: object }>();
   const [fileError, setFileError] = useState("");
@@ -134,13 +136,20 @@ export function Register({
       "/drives",
       {
         request_id: id,
-        candidate: spot
-          ? {
-              id: spot.id,
-              release: spot.release,
-              field_verified: new FormData(e.currentTarget).has("verified"),
-            }
+        capacity: capacity ? Number(capacity) : undefined,
+        meeting: capacity ? meeting.trim() : undefined,
+        suggestion: spot?.community ? spot.id : undefined,
+        permission: spot?.community
+          ? new FormData(e.currentTarget).has("verified")
           : undefined,
+        candidate:
+          spot && !spot.community
+            ? {
+                id: spot.id,
+                release: spot.release,
+                field_verified: new FormData(e.currentTarget).has("verified"),
+              }
+            : undefined,
         title: title.trim(),
         area_id: ward,
         planned_on: date,
@@ -247,6 +256,27 @@ export function Register({
                 onChange={(e) => setTarget(e.target.value)}
               />
             </label>
+            <label>
+              Volunteer places (optional)
+              <input
+                type="number"
+                min={1}
+                max={10000}
+                value={capacity}
+                onChange={(e) => setCapacity(e.target.value)}
+              />
+            </label>
+            {capacity && (
+              <label>
+                Public meeting point (optional)
+                <input
+                  value={meeting}
+                  maxLength={150}
+                  placeholder="Public landmarks only"
+                  onChange={(e) => setMeeting(e.target.value)}
+                />
+              </label>
+            )}
             <Participants
               participants={participants}
               setGroups={setGroups}
@@ -265,6 +295,11 @@ export function Register({
               {target} trees planned
             </p>
             <p>Participants · {participants.join(", ") || "Not reported"}</p>
+            {capacity && (
+              <p>
+                Public · {capacity} volunteer places · {meeting}
+              </p>
+            )}
             {spot && (
               <label className="verified-spot">
                 <input type="checkbox" name="verified" required />I inspected{" "}
@@ -355,6 +390,11 @@ export function Update({
           checked_on: fields.get("date"),
           inspected: Number(inspected),
           living: Number(fields.get("living")),
+          ...Object.fromEntries(
+            ["height_m", "canopy_m", "health", "care", "replacements"]
+              .filter((k) => fields.get(k))
+              .map((k) => [k, fields.get(k)]),
+          ),
         },
         "Survival check saved.",
       );
@@ -421,6 +461,55 @@ export function Update({
                 name="living"
               />
             </label>
+            <details>
+              <summary>Growth and maintenance (optional)</summary>
+              <p>
+                Report averages for the living original trees inspected. These
+                notes will be public.
+              </p>
+              <label>
+                Average height (m)
+                <input
+                  type="number"
+                  min=".01"
+                  max="120"
+                  step=".01"
+                  name="height_m"
+                />
+              </label>
+              <label>
+                Average crown width (m)
+                <input
+                  type="number"
+                  min=".01"
+                  max="150"
+                  step=".01"
+                  name="canopy_m"
+                />
+              </label>
+              <label>
+                Health
+                <select name="health">
+                  <option value="">Unreported</option>
+                  <option>Healthy</option>
+                  <option>Mixed</option>
+                  <option>Struggling</option>
+                </select>
+              </label>
+              <label>
+                New replacements since last check
+                <input
+                  type="number"
+                  min="0"
+                  max="10000000"
+                  name="replacements"
+                />
+              </label>
+              <label>
+                Maintenance notes
+                <input name="care" maxLength={200} />
+              </label>
+            </details>
             <p>
               Exclude replacements. Only a full check gives a survival rate.
             </p>

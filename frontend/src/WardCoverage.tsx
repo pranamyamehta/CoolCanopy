@@ -30,6 +30,12 @@ export type Ward = {
   ndvi: Metric | null;
 };
 export type Publication = {
+  backdrop?: {
+    start: string;
+    end: string;
+    credit: string;
+    frames: { file: string; bounds: number[] }[];
+  };
   screening?: {
     start: string;
     end: string;

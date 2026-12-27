@@ -158,6 +158,7 @@ def layers(s: S):
     return {
         **s.publication,
         "land_cover_source": s.meta.get("land_cover"),
+        "backdrop": s.meta.get("backdrop"),
         "screening": s.meta.get("screening"),
         "sites_configured": bool(s.settings.get("sites")),
         "observations": s.rows("current")[None],
@@ -167,6 +168,24 @@ def layers(s: S):
         "units": {"temperature": "ground surface temperature (°C)", "ndvi": "unitless"},
         "legend": {"temperature": [15, 55], "ndvi": [-1, 1], "age": "days at cutoff"},
     }
+
+
+@router.get("/backdrop/{name}")
+def backdrop(s: S, name: str, release: str):
+    s.require()
+    if s.publication["release"] != release:
+        raise HTTPException(409, "Map updated. Reload the map.")
+    if (
+        not any(f["file"] == name for f in s.meta.get("backdrop", {}).get("frames", []))
+        or Path(name).name != name
+        or not name.endswith(".webp")
+    ):
+        raise HTTPException(404, "Unknown satellite image")
+    return FileResponse(
+        s.folder / name,
+        media_type="image/webp",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 @router.get("/observation")
@@ -667,3 +686,19 @@ def export(
             else "attachment; filename=areas.csv"
         },
     )
+
+
+@router.get("/field-guide/{ward}")
+def field_guide(s: S, ward: str):
+    if ward not in s.wards:
+        raise HTTPException(404, "Unknown ward")
+    geometry = shape(s.wards[ward]["geometry"])
+    point = geometry.representative_point()
+    guide = s.config / f"{s.city}.species.json"
+    return {
+        "lat": point.y,
+        "lon": point.x,
+        "bounds": geometry.bounds,
+        "species": read(guide) if guide.exists() else [],
+        "geometry": s.wards[ward]["geometry"],
+    }

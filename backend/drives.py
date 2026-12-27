@@ -101,6 +101,10 @@ class SurveyPoint(Strict):
 
 
 class Registration(Strict):
+    capacity: int | None = Field(None, gt=0, le=10000)
+    meeting: str = Field("", max_length=150)
+    suggestion: str | None = None
+    permission: Literal[True] | None = None
     candidate: SurveyPoint | None = None
     participants: list[Group] = Field(default_factory=list, max_length=4)
     request_id: UUID
@@ -123,6 +127,11 @@ class Progress(Revision):
 
 
 class Survey(Revision):
+    height_m: float | None = Field(None, gt=0, le=120)
+    canopy_m: float | None = Field(None, gt=0, le=150)
+    replacements: int | None = Field(None, ge=0, le=10000000)
+    care: str | None = Field(None, max_length=200)
+    health: Literal["Healthy", "Mixed", "Struggling"] | None = None
     checked_on: date
     inspected: int = Field(gt=0)
     living: int = Field(ge=0)
@@ -170,6 +179,8 @@ def present(row, private=False):
     if not private:
         result.pop("footprint", None)
         result.pop("candidate", None)
+        result.pop("suggestion", None)
+        result.pop("permission", None)
     return result
 
 
@@ -226,6 +237,36 @@ def register(s: S, user: Current, body: Registration, db=DB):
         shape(body.footprint.model_dump())
     ):
         raise HTTPException(422, "The site must be inside the selected ward")
+    place = None
+    if body.suggestion:
+        from .community import places
+
+        place = db.execute(
+            select(places).where(
+                places.c.id == body.suggestion,
+                places.c.city == s.city,
+                places.c.status == "approved",
+            )
+        ).first()
+        if (
+            not place
+            or not body.permission
+            or body.candidate
+            or place.details["area_id"] != body.area_id
+            or (
+                body.footprint
+                and not shape(body.footprint.model_dump()).covers(
+                    Point(place.details["lon"], place.details["lat"])
+                )
+            )
+        ):
+            raise HTTPException(422, "Check the location, permission and site boundary")
+        if not db.execute(
+            update(places)
+            .where(places.c.id == body.suggestion, places.c.status == "approved")
+            .values(status="reserved")
+        ).rowcount:
+            raise HTTPException(409, "Location already reserved")
     point = None
     if body.candidate:
         if body.candidate.release != s.publication.get("release") or not s.meta.get(
@@ -258,7 +299,16 @@ def register(s: S, user: Current, body: Registration, db=DB):
             "lon": point["lon"],
         }
         if point
-        else None,
+        else (
+            {
+                "id": place.id,
+                "lat": place.details["lat"],
+                "lon": place.details["lon"],
+                "community": True,
+            }
+            if place
+            else None
+        ),
         "participants": list(dict.fromkeys(body.participants)),
         "status": "planned",
         "surveys": [],
@@ -382,6 +432,14 @@ def progress(s: S, user: Current, key: str, body: Progress, db=DB):
     }
     if body.participants is not None:
         details["participants"] = list(dict.fromkeys(body.participants))
+    if details.get("suggestion") and body.status in ("cancelled", "planted"):
+        from .community import places
+
+        db.execute(
+            update(places)
+            .where(places.c.id == details["suggestion"])
+            .values(status="completed" if body.status == "planted" else "approved")
+        )
     return revise(db, row, body, user, "progress", details)
 
 
@@ -401,7 +459,7 @@ def survival(s: S, user: Current, key: str, body: Survey, db=DB):
         raise HTTPException(
             422, "Check the survey date, original tree count and number inspected"
         )
-    report = body.model_dump(mode="json", exclude={"revision"})
+    report = body.model_dump(mode="json", exclude={"revision"}, exclude_none=True)
     report["survival_percent"] = (
         100 * body.living / data["planted"]
         if body.inspected == data["planted"]

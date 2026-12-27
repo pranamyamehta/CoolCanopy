@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from . import auth, drives, maps, releases
+from . import auth, community, drives, maps, releases
 
 ROOT = Path(__file__).resolve().parents[1]
 load_dotenv(ROOT / ".env")
@@ -56,6 +56,10 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app):
         drives.schema.create_all(engine)
+        with engine.begin() as db:
+            db.exec_driver_sql(
+                "INSERT INTO photo_budget (slot,used) VALUES (1,0) ON CONFLICT(slot) DO NOTHING"
+            )
         task = None
         if source:
             # Warm caches serve immediately, even if GitHub is offline.
@@ -128,7 +132,7 @@ def create_app(
     def list_cities() -> list[City]:
         return cities
 
-    for router in (maps.router, auth.router, drives.router):
+    for router in (maps.router, auth.router, drives.router, community.router):
         api.include_router(router)
 
     @api.get("/healthz", include_in_schema=False)

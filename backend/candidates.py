@@ -51,7 +51,8 @@ def validate(folder, meta, wards):
         polygon = shape(wards[ward]["geometry"])
         for p in points:
             if (
-                p["id"] in seen
+                p.get("sample_m",30) not in (10,20,30)
+                or p["id"] in seen
                 or not p["id"]
                 or not polygon.contains(Point(p["lon"], p["lat"]))
                 or not -125 <= p["temperature"] <= 101

@@ -1,3 +1,5 @@
+import { WardTools, type Location } from "./WardTools";
+import type { Session } from "./driveApi";
 import { SurveySpots, type DriveSpot, type Spot } from "./SurveySpots";
 import { PixelReading } from "./PixelReading";
 import { useList, type Drive, statuses } from "./driveApi";
@@ -313,6 +315,8 @@ function Priorities({
 }
 
 export function Explore({
+  session,
+  signIn,
   data,
   requestedPeriod,
   refreshRelease,
@@ -324,6 +328,8 @@ export function Explore({
   navigate,
 }: {
   data: Publication;
+  session?: Session | null;
+  signIn?: () => void;
   requestedPeriod: string;
   refreshRelease: (signal: AbortSignal) => Promise<void>;
   changePeriod: (p: string) => void;
@@ -347,6 +353,11 @@ export function Explore({
   const [collapsed, collapse] = useState(false);
   const active = data.wards.find((w) => w.id === id);
   const [point, setPoint] = useState<{ lat: number; lng: number }>();
+  const [view, setView] = useState<{ id: string; opacity: number }>();
+  const opacity =
+    active && data.backdrop ? (view?.id === active.id ? view.opacity : 0) : 1;
+  const [community, setCommunity] = useState<Location[]>([]);
+  const [focus, focusLocation] = useState<Location>();
   const [chosen, choose] = useState<Spot>();
   const selectedSpot = active?.candidates?.find((s) => s === chosen);
   const selectPin = useCallback((spot: Spot) => {
@@ -376,6 +387,7 @@ export function Explore({
   const pick = useCallback(
     (ward: Ward, location?: { lat: number; lng: number }) => {
       choose(undefined);
+      focusLocation(undefined);
       setPoint(location);
       select(ward.id);
       collapse(false);
@@ -416,16 +428,32 @@ export function Explore({
           active={active}
           selectedSpot={selectedSpot}
           selectPin={selectPin}
+          opacity={opacity}
+          community={community}
+          focus={focus}
+          point={point}
           pick={pick}
           about={about}
         />
         <div className="toolbar">
           <div role="group" aria-label="Map layer" className="switch">
-            <button aria-pressed={heat} onClick={() => setHeat(true)}>
+            <button
+              aria-pressed={heat}
+              onClick={() => {
+                setHeat(true);
+                if (active) setView({ id: active.id, opacity: 1 });
+              }}
+            >
               <Thermometer />
               Heat
             </button>
-            <button aria-pressed={!heat} onClick={() => setHeat(false)}>
+            <button
+              aria-pressed={!heat}
+              onClick={() => {
+                setHeat(false);
+                if (active) setView({ id: active.id, opacity: 1 });
+              }}
+            >
               <Leaf />
               Green cover
             </button>
@@ -489,13 +517,32 @@ export function Explore({
             </p>
           )}
           {active && (
-            <button className="back" onClick={() => select(null)}>
+            <button
+              className="back"
+              onClick={() => {
+                setView(undefined);
+                select(null);
+              }}
+            >
               <ArrowLeft size={16} />
               {ranked ? "Ward rankings" : "City overview"}
             </button>
           )}
           {active ? (
             <>
+              <WardTools
+                data={data}
+                ward={active}
+                session={session}
+                signIn={signIn}
+                heat={heat}
+                opacity={opacity}
+                setOpacity={(opacity) => setView({ id: active.id, opacity })}
+                point={point}
+                publish={setCommunity}
+                focus={focusLocation}
+                start={(spot) => navigate("drives", active.id, true, spot)}
+              />
               {pixelURL && (
                 <PixelReading
                   key={JSON.stringify([

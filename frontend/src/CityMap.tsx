@@ -25,7 +25,12 @@ import {
 import type { FeatureCollection } from "geojson";
 
 import type { Drive } from "./driveApi";
+import type { Location } from "./WardTools";
 type Props = {
+  opacity: number;
+  community: Location[];
+  focus?: Location;
+  point?: { lat: number; lng: number };
   drives?: Drive[];
   openDrives: (area: string) => void;
   data: Publication;
@@ -38,6 +43,10 @@ type Props = {
   about: () => void;
 };
 export default function CityMap({
+  opacity,
+  community,
+  focus,
+  point,
   drives,
   openDrives,
   data,
@@ -59,6 +68,9 @@ export default function CityMap({
   const latest = period === "current";
   const [showAge, setAge] = useState(false);
   const [tileError, setTileError] = useState(false);
+  const [failed, setFailed] = useState("");
+  const showPhoto =
+    opacity < 1 && !!active && !!data.backdrop && failed !== data.release;
   const tiles =
     data.base +
     "/layers/" +
@@ -109,8 +121,73 @@ export default function CityMap({
     };
   }, [geo, reduced]);
   useLayoutEffect(() => {
-    draw.current?.({ data, heat, active, pick });
-  }, [geo, reduced, data, heat, active, pick]);
+    draw.current?.({
+      data,
+      heat,
+      active,
+      pick,
+      opacity: showPhoto ? opacity : 1,
+    });
+  }, [geo, reduced, data, heat, active, pick, opacity, showPhoto]);
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !showPhoto || !data.backdrop || !active || !geo) return;
+    const f = geo.features.features.find((f) => f.properties?.id === active.id);
+    if (!f) return;
+    const ward = L.geoJSON(f).getBounds().pad(0.35);
+    const group = L.layerGroup().addTo(m);
+    for (const frame of data.backdrop.frames) {
+      const [west, south, east, north] = frame.bounds;
+      const bounds = L.latLngBounds([south, west], [north, east]);
+      if (bounds.intersects(ward))
+        L.imageOverlay(
+          data.base + "/backdrop/" + frame.file + "?release=" + data.release,
+          bounds,
+          { pane: "tilePane" },
+        )
+          .on("error", () => setFailed(data.release))
+          .addTo(group);
+    }
+    if (!group.getLayers().length) setFailed(data.release);
+    return () => {
+      group.clearLayers();
+      group.remove();
+    };
+  }, [geo, reduced, showPhoto, active, data.backdrop, data.release, data.base]);
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !active) return;
+    const group = L.layerGroup().addTo(m);
+    for (const p of community.filter((p) => p.area_id === active.id)) {
+      const label = document.createElement("span");
+      label.textContent =
+        p.kind + " · " + (p.osm ? "OpenStreetMap" : "Community");
+      L.circleMarker([p.lat, p.lon], {
+        radius: 9,
+        color: "white",
+        fillColor: p.osm ? "#974b04" : "#0057b8",
+        fillOpacity: 1,
+      })
+        .bindPopup(label)
+        .addTo(group);
+    }
+    if (point)
+      L.circleMarker(point, {
+        radius: 6,
+        color: "#1d2241",
+        fillColor: "white",
+        fillOpacity: 1,
+        interactive: false,
+      }).addTo(group);
+    return () => {
+      group.remove();
+    };
+  }, [geo, reduced, active, community, point]);
+  useEffect(() => {
+    if (focus && focus.area_id === active?.id)
+      map.current?.stop().setView([focus.lat, focus.lon], 16);
+  }, [focus, active]);
+
   useEffect(() => {
     const m = map.current;
     if (!m || !showAge || !latest) return;
@@ -306,30 +383,49 @@ export default function CityMap({
           </button>
         )}
       </div>
-      <button className="legend" onClick={about}>
-        <span className="scale-block">
-          <span>
-            {heat ? "Ground surface temperature" : "Vegetation index (NDVI)"}{" "}
-            <Info size={15} />
+      <button
+        className={showPhoto ? "legend with-photo" : "legend"}
+        onClick={about}
+      >
+        {showPhoto && data.backdrop && (
+          <span className="dates satellite-credit">
+            <b>Sentinel-2 · 10 m</b>
+            <span>{data.backdrop.credit}</span>
+            <span>
+              {data.backdrop.start} – {data.backdrop.end}
+            </span>
           </span>
-          <i
-            style={{
-              background:
-                "linear-gradient(90deg," + palette(heat).join(",") + ")",
-            }}
-          />
-          <small>
+        )}
+        {!showPhoto && failed === data.release && (
+          <small>Imagery unavailable · showing ward colours</small>
+        )}
+        {(!showPhoto || opacity > 0) && (
+          <span className="scale-block">
             <span>
-              {bounds[0].toFixed(heat ? 1 : 2)}
-              {heat ? "°C" : ""}
+              {heat ? "Ground surface temperature" : "Vegetation index (NDVI)"}{" "}
+              <Info size={15} />
             </span>
-            {heat && <span className="outline-key">Hottest 10% outlined</span>}
-            <span>
-              {bounds[1].toFixed(heat ? 1 : 2)}
-              {heat ? "°C" : ""}
-            </span>
-          </small>
-        </span>
+            <i
+              style={{
+                background:
+                  "linear-gradient(90deg," + palette(heat).join(",") + ")",
+              }}
+            />
+            <small>
+              <span>
+                {bounds[0].toFixed(heat ? 1 : 2)}
+                {heat ? "°C" : ""}
+              </span>
+              {heat && (
+                <span className="outline-key">Hottest 10% outlined</span>
+              )}
+              <span>
+                {bounds[1].toFixed(heat ? 1 : 2)}
+                {heat ? "°C" : ""}
+              </span>
+            </small>
+          </span>
+        )}
         <span className="dates">
           {first && last && (
             <span>
@@ -347,7 +443,7 @@ export default function CityMap({
   );
 }
 
-type View = Pick<Props, "data" | "heat" | "active" | "pick">;
+type View = Pick<Props, "opacity" | "data" | "heat" | "active" | "pick">;
 
 // A single Leaflet instance owns the projected geometry throughout playback.
 function createScene(
@@ -483,10 +579,15 @@ function createScene(
   function draw(next: View) {
     const before = current;
     const { data, heat, active } = next;
-    const changed = before && (before.data !== data || before.heat !== heat);
+    const changed =
+      before &&
+      (before.data !== data ||
+        before.heat !== heat ||
+        before.opacity !== next.opacity ||
+        (next.opacity < 1 && before.active !== active));
     const moved = before?.active?.id !== active?.id;
     clearEffects();
-    if (changed && !moved && !reduced) {
+    if (changed && !moved && !reduced && before.opacity === next.opacity) {
       fade = crossfade(m, [...paths.values()]);
     }
     current = next;
@@ -516,9 +617,16 @@ function createScene(
         if (hotspot) outlined.push(path);
         path.setStyle({
           ...stroke(id, hotspot),
-          opacity: 1,
-          fillColor: shade(w, heat, limits),
-          fillOpacity: 1,
+          opacity: next.opacity < 1 && id !== active?.id ? 0.32 : 1,
+          ...(next.opacity < 1 && id === active?.id
+            ? { color: "#ffef60", weight: 4 }
+            : {}),
+          fillColor:
+            next.opacity < 1 && id !== active?.id
+              ? "#101c2c"
+              : shade(w, heat, limits),
+          fillOpacity:
+            next.opacity < 1 && id !== active?.id ? 0.56 : next.opacity,
           dashArray: partial(w) ? "3 3" : "",
         });
         const tip = document.createElement("strong");
@@ -539,7 +647,7 @@ function createScene(
     if (moved) {
       const options = {
         ...padding(),
-        maxZoom: baseZoom + 2.4,
+        maxZoom: active ? 16 : baseZoom + 2.4,
         animate: !reduced && !!before,
         duration: 0.55,
       };

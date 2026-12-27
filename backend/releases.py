@@ -109,6 +109,22 @@ def validate(root, config, cities, pointer):
             if meta.get("land_cover") != expected_cover:
                 raise ValueError("Invalid land cover metadata")
         candidates.validate(folder, meta, wards)
+        if "backdrop" in meta:
+            from PIL import Image
+
+            frames = meta["backdrop"]["frames"]
+            if not frames or meta["backdrop"]["end"] != meta["cutoff"]:
+                raise ValueError("Missing satellite background")
+            for frame in frames:
+                west, south, east, north = frame["bounds"]
+                if not (
+                    -180 <= west < east <= 180
+                    and -90 <= south < north <= 90
+                    and re.fullmatch(r"rgb--?\d+--?\d+\.webp", frame["file"])
+                ):
+                    raise ValueError("Invalid satellite frame")
+                with Image.open(folder / frame["file"], formats=["WEBP"]) as image:
+                    image.load()
         cutoff = date.fromisoformat(meta["cutoff"])
         start, end = settings["season_start"], settings["season_end"]
         expected = {"current": cutoff}

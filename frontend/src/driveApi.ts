@@ -14,6 +14,9 @@ export const groups = [
   "Campuses",
 ] as const;
 export type Drive = {
+  capacity?: number;
+  meeting?: string;
+  suggestion?: string;
   candidate?: import("./SurveySpots").DriveSpot | null;
   participants?: (typeof groups)[number][];
   follow_up?: {
@@ -33,6 +36,11 @@ export type Drive = {
   planted_on?: string;
   surveys: {
     checked_on: string;
+    height_m?: number;
+    canopy_m?: number;
+    health?: string;
+    care?: string;
+    replacements?: number;
     inspected: number;
     living: number;
     survival_percent: number | null;

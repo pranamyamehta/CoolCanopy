@@ -152,6 +152,11 @@ def test_published_branch(tmp_path):
                 for zone in ("site", "surroundings"):
                     r = result[zone]
                     assert r["delta_t_c"] == pytest.approx(r["before_c"] - r["after_c"])
+                for zone in ("site", "surroundings"):
+                    ndvi = result["ndvi"][zone]
+                    assert ndvi["change"] == pytest.approx(
+                        ndvi["after"] - ndvi["before"]
+                    )
                 assert result["relative_cooling_c"] == pytest.approx(
                     -result["difference_in_changes_c"]
                 )
