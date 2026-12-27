@@ -411,3 +411,138 @@ def test_screening_manifest(tmp_path):
     point["temperature_date"] = "2024-12-31"
     with pytest.raises(ValueError):
         check()
+
+
+def test_community_review_volunteers_and_photos(api):
+    from io import BytesIO
+
+    from PIL import Image
+
+    client, root = api
+
+    def login(subject, admin=False):
+        client.app.dependency_overrides[auth.identify] = lambda: auth.User(
+            subject, admin
+        )
+
+    ward = client.get(root + "/areas?limit=1").json()["items"][0]["id"]
+    guide = client.get(root + "/field-guide/" + ward).json()
+    url = root + "/suggestions"
+    point = {
+        "area_id": ward,
+        "lat": guide["lat"],
+        "lon": guide["lon"],
+        "kind": "Park",
+        "ownership": "Unknown",
+        "water": "Yes",
+        "notes": "private notes",
+        "consent": True,
+    }
+    assert client.post(url, json=point).status_code == 401
+    login("owner")
+    assert client.post(url, json=dict(point, lat=91)).status_code == 422
+    suggestion = client.post(url, json=point).json()["id"]
+    review = root + "/admin/suggestions/" + suggestion
+    assert client.post(url, json=point).status_code == 409
+    assert client.get(url).json() == []
+    assert client.post(review, json={"status": "inspected"}).status_code == 403
+    login("review", True)
+    assert client.post(review, json={"status": "approved"}).status_code == 409
+    for status in ["inspected", "approved"]:
+        assert client.post(review, json={"status": status}).status_code == 200
+    assert "notes" not in client.get(url).json()[0]
+    login("owner")
+    day = date.today().isoformat()
+    path = root + "/drives"
+    body = {
+        "title": "Test",
+        "area_id": ward,
+        "planned_on": "2099-01-01",
+        "request_id": str(uuid4()),
+        "suggestion": suggestion,
+        "capacity": 1,
+        "target": 4,
+    }
+    assert client.post(path, json=body).status_code == 422
+    body["permission"] = True
+    key = client.post(path, json=body).json()["id"]
+    assert client.get(url).json() == []
+    assert (
+        client.post(path, json=dict(body, request_id=str(uuid4()))).status_code == 422
+    )
+    drive = path + "/" + key
+    photos = root + "/evidence/" + key + "/photos"
+    image = BytesIO()
+    Image.new("RGB", (20, 20)).save(image, format="JPEG")
+    headers = {
+        "X-Lat": str(point["lat"]),
+        "X-Lon": str(point["lon"]),
+        "X-Accuracy": "5",
+    }
+    assert (
+        client.post(
+            photos + "?stage=Before", content=b"bad", headers=headers
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            photos + "?stage=Before", content=image.getvalue(), headers=headers
+        ).status_code
+        == 200
+    )
+    photo = client.get(photos).json()[0]["id"]
+    login("volunteer")
+    assert client.get(photos + "/" + photo).status_code == 404
+    assert client.post(drive + "/join", json={"name": "Test"}).status_code == 404
+    login("review", True)
+    assert client.get(photos + "/" + photo).headers["content-type"] == "image/jpeg"
+    assert (
+        client.post(
+            root + "/admin/evidence/" + key + "/photos/" + photo + "?decision=accepted"
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            root + "/admin/drives/" + key + "/approve", json={"revision": 1}
+        ).status_code
+        == 200
+    )
+    login("volunteer")
+    assert "suggestion" not in client.get(drive).json()
+    assert client.post(drive + "/join", json={"name": "Alias"}).status_code == 200
+    assert client.post(drive + "/leave").status_code == 200
+    assert client.post(drive + "/join", json={"name": "Alias"}).status_code == 200
+    mid = client.get(root + "/me/volunteers").json()[0]["id"]
+    login("other")
+    assert client.get(root + "/me/volunteers").json() == []
+    assert client.post(drive + "/join", json={"name": "Alias"}).status_code == 409
+    assert client.get(root + "/volunteers").json()[key] == 1
+    confirm = drive + "/attendance/" + mid
+    assert client.post(confirm, json={"minutes": 60}).status_code == 404
+    login("owner")
+    assert client.post(confirm, json={"minutes": 60}).status_code == 409
+    assert (
+        client.patch(
+            drive,
+            json={"revision": 2, "status": "planted", "planted": 4, "planted_on": day},
+        ).status_code
+        == 200
+    )
+    assert client.post(confirm, json={"minutes": 60}).status_code == 200
+    survey = {
+        "revision": 3,
+        "checked_on": day,
+        "living": 3,
+        "inspected": 4,
+        "height_m": 1,
+        "health": "Mixed",
+        "replacements": 1,
+        "canopy_m": 0.4,
+    }
+    result = client.post(drive + "/survival", json=survey).json()["surveys"][0]
+    assert result["survival_percent"] == 75 and result["height_m"] == 1
+    login("volunteer")
+    assert client.get(root + "/me/volunteers").json()[0]["minutes"] == 60
+    assert client.post(drive + "/leave").status_code == 409

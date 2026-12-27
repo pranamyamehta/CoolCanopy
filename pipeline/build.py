@@ -508,7 +508,12 @@ def build(city, base, audit, cutoff):
         if not audit:
             validate(rows, settings, name == "current")
             if name == "current":
+                from . import backdrop
                 from .candidates import generate
+
+                cover_meta["backdrop"] = backdrop.generate(
+                    base, boundary, grid(boundary, wards), settings.grid_crs, cutoff, tz
+                )
 
                 points, screening = generate(
                     base / name,

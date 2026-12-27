@@ -116,12 +116,17 @@ def change(snapshot, drive):
     if not snapshot.folder or not drive.get("planted_on") or not drive.get("footprint"):
         return EARLY
     try:
-        return compare_seasons(snapshot, drive)
+        result = compare_seasons(snapshot, drive)
+        if "site" in result:
+            vegetation = compare_seasons(snapshot, drive, "ndvi")
+            if "site" in vegetation:
+                result["ndvi"] = vegetation
+        return result
     except (FileNotFoundError, rasterio.errors.RasterioIOError):
         return EARLY
 
 
-def compare_seasons(snapshot, drive):
+def compare_seasons(snapshot, drive, metric="temperature"):
     pair = windows(
         snapshot.folder, snapshot.meta, date.fromisoformat(drive["planted_on"])
     )
@@ -153,7 +158,7 @@ def compare_seasons(snapshot, drive):
                     src.crs is None
                     or src.crs.to_string() != crs
                     or list(src.bounds) != tile["bounds"]
-                    or "temperature" not in src.descriptions
+                    or metric not in src.descriptions
                     or (
                         arrays
                         and (src.transform != transform or src.shape != arrays[0].shape)
@@ -161,9 +166,9 @@ def compare_seasons(snapshot, drive):
                 ):
                     return EARLY
                 arrays.append(
-                    src.read(
-                        src.descriptions.index("temperature") + 1, masked=True
-                    ).filled(np.nan)
+                    src.read(src.descriptions.index(metric) + 1, masked=True).filled(
+                        np.nan
+                    )
                 )
                 transform = src.transform
         a, b = arrays
@@ -184,6 +189,14 @@ def compare_seasons(snapshot, drive):
             or count / total < snapshot.meta["config"]["min_season"]
         ):
             return EARLY
+        if metric == "ndvi":
+            result[name] = {
+                "before": a / count,
+                "after": b / count,
+                "change": (b - a) / count,
+                "coverage": count / total,
+            }
+            continue
         result[name] = {
             "before_c": a / count,
             "after_c": b / count,
@@ -192,6 +205,8 @@ def compare_seasons(snapshot, drive):
             "matched_pixels": int(count),
             "coverage": count / total,
         }
+    if metric == "ndvi":
+        return result
     return {
         **result,
         "relative_cooling_c": result["site"]["delta_t_c"]
