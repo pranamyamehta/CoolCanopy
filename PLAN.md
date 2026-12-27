@@ -80,3 +80,7 @@ Paginate lists, limit query sizes, rate-limit writes and exports, and return act
 ### Refresh acceptance checks
 
 Verify both triggers, the 90-day and 12-month boundaries, newest clear pixel selection, missing pixels, age labels and independent publication dates. Test failed queries and insufficient coverage for release retention and alert delivery. Confirm that cross-season comparisons return an explanation without a temperature difference.
+
+## Ward field tools
+
+See [the field guide](FIELD_GUIDE.md) for user flows and [the pipeline](LANDSAT.md) for imagery and screening. New routes under each city include release-scoped backdrop frames, a ward field guide, suggestions and reviews, private evidence galleries, volunteer counts, membership and attendance. Public map suggestions never imply planting permission. Drive locations, evidence and individual volunteer names stay out of public responses. A reviewer must be independent of the submitter for location and photo decisions.

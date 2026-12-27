@@ -231,3 +231,74 @@ it("requires field verification and sends only a release and spot reference", ()
     field_verified: true,
   });
 });
+
+it("keeps public volunteer names private and exposes a certificate only after attendance", async () => {
+  const person = {
+    id: "registered",
+    drive: drive.id,
+    name: "Participant",
+    minutes: 90,
+    title: "Garden",
+    date: "2025-01-01",
+    status: "planted",
+    organiser: false,
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (url.includes("/areas?"))
+        return Response.json({ items: [area], total: 1 });
+      if (url.endsWith("/me/volunteers")) return Response.json([person]);
+      if (url.endsWith("/volunteers")) return Response.json({});
+      return Response.json([]);
+    }),
+  );
+  render(<DrivesPage {...props} session={{ admin: false, token: "test" }} />);
+  click("My drives");
+  await screen.findByText(/My volunteering/);
+  const printed = vi.fn(() =>
+    expect(
+      document.getElementById("participation-certificate")?.textContent,
+    ).toContain(person.name),
+  );
+  vi.stubGlobal("print", printed);
+  fireEvent.click(screen.getByText(/Print certificate/));
+  expect(printed).toHaveBeenCalledOnce();
+  expect(document.getElementById("participation-certificate")).toBeNull();
+});
+
+it("registers a community pin separately from an Earth Engine candidate", () => {
+  const save = vi.fn();
+  render(
+    <Register
+      area="a"
+      wards={[area]}
+      initialSpot={{
+        community: true,
+        id: "park",
+        lat: 0,
+        lon: 0,
+        release: "test",
+      }}
+      save={save}
+      close={vi.fn()}
+      busy={false}
+    />,
+  );
+  fill("Drive name", "Test");
+  click("Continue");
+  fill("Planned date", "2025-01-01");
+  fill("Tree target", "3");
+  fill("Volunteer places (optional)", "15");
+  fill("Public meeting point (optional)", "Gate");
+  click("Continue");
+  fireEvent.click(screen.getByLabelText(/I inspected/));
+  click("Submit for approval");
+  expect(save.mock.calls[0][1]).toMatchObject({
+    suggestion: "park",
+    permission: true,
+    capacity: 15,
+    meeting: "Gate",
+    candidate: undefined,
+  });
+});

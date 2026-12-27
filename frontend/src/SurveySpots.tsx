@@ -4,6 +4,7 @@ import { shortDate } from "./wardMetrics";
 import { Button } from "./components/ui/button";
 
 export type Spot = {
+  sample_m?: number;
   id: string;
   lat: number;
   lon: number;
@@ -12,7 +13,10 @@ export type Spot = {
   temperature_date: string;
   ndvi_date: string;
 };
-export type DriveSpot = Pick<Spot, "id" | "lat" | "lon"> & { release: string };
+export type DriveSpot = Pick<Spot, "id" | "lat" | "lon"> & {
+  release: string;
+  community?: boolean;
+};
 export const coordinates = (s: Pick<Spot, "lat" | "lon">) =>
   s.lat.toFixed(6) + ", " + s.lon.toFixed(6);
 export const directions = (s: Pick<Spot, "lat" | "lon">) =>
@@ -69,6 +73,10 @@ export function SurveySpots({
             <div aria-live="polite">
               <p>
                 <strong>{coordinates(selected)}</strong>
+                <br />
+                {selected.sample_m ?? 30} m sample{" "}
+                {(selected.sample_m ?? 30) < 30 &&
+                  "· Experimental · smaller area, higher uncertainty"}
               </p>
               <p>
                 Ground surface temperature · {selected.temperature.toFixed(1)}°C
@@ -99,10 +107,11 @@ export function SurveySpots({
           <details>
             <summary>Why these spots?</summary>
             <p>
-              Satellite images suggest grass across a 30 m patch outside mapped
-              buildings. Hotter ground and less greenery (lower NDVI) count
-              equally. Pins mark the centre of each patch for inspection. Access
-              and planting space are unknown.
+              Satellite images suggest grass outside mapped buildings. We check
+              30 m patches first, then 20 m and 10 m samples. Landsat readings
+              describe the surrounding pixel. Hotter ground and less greenery
+              (lower NDVI) count equally. Pins mark the centre of each patch for
+              inspection. Access and planting space are unknown.
             </p>
             <p>
               Screened {shortDate(data.screening.start)} –{" "}

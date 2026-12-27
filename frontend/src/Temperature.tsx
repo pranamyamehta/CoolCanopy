@@ -24,7 +24,13 @@ type Reading = {
 };
 type Comparison =
   | { message: string }
-  | { site: Reading; surroundings: Reading; windows: string[][]; note: string };
+  | {
+      site: Reading;
+      ndvi?: Record<string, { before: number; after: number; change: number }>;
+      surroundings: Reading;
+      windows: string[][];
+      note: string;
+    };
 function cooling(row: Reading) {
   return row.delta_t_c ?? row.before_c - row.after_c;
 }
@@ -78,6 +84,18 @@ export function Temperature({ url }: { url: string }) {
           {signedChange(cooling(result.site) - cooling(result.surroundings))}
         </b>
       </p>
+      <h3>Vegetation · same seasons</h3>
+      {result.ndvi ? (
+        Object.entries(result.ndvi).map(([label, v]) => (
+          <p key={label}>
+            {label} NDVI · {v.before.toFixed(3)} → {v.after.toFixed(3)} (
+            {v.change > 0 ? "+" : ""}
+            {v.change.toFixed(3)})
+          </p>
+        ))
+      ) : (
+        <p>NDVI · Too early to measure</p>
+      )}
       <p>{result.note}</p>
     </>
   );

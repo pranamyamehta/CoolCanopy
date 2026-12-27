@@ -1,3 +1,9 @@
+import {
+  Participation,
+  Photos,
+  Volunteer,
+  useParticipation,
+} from "./Participation";
 import { coordinates, directions, type DriveSpot } from "./SurveySpots";
 import { Temperature } from "./Temperature";
 import { useState, useEffect, useRef } from "react";
@@ -57,12 +63,49 @@ function Report({ drive, base }: { drive: Drive; base: string }) {
       {(last || drive.approved) && (
         <details onToggle={(e) => toggle(e.currentTarget.open)}>
           <summary>Drive report</summary>
+          {drive.planted_on && (
+            <details>
+              <summary>Monitoring milestones</summary>
+              {[6, 12, 36, 60].map((months) => {
+                const day = new Date(drive.planted_on + "T00:00:00Z");
+                const target = new Date(
+                  Date.UTC(
+                    day.getUTCFullYear(),
+                    day.getUTCMonth() + months + 1,
+                    0,
+                  ),
+                );
+                target.setUTCDate(
+                  Math.min(target.getUTCDate(), day.getUTCDate()),
+                );
+                const iso = target.toISOString().slice(0, 10);
+                const check = drive.surveys.find(
+                  (s) => s.checked_on >= iso && s.survival_percent !== null,
+                );
+                return (
+                  <p key={months}>
+                    {months === 6 ? "6 months" : months / 12 + " yr"} ·{" "}
+                    {shortDate(iso)} ·{" "}
+                    {check
+                      ? "Full survey " + shortDate(check.checked_on)
+                      : "No later full check"}
+                  </p>
+                );
+              })}
+            </details>
+          )}
           {drive.surveys.map((s) => (
             <p key={s.checked_on}>
               {shortDate(s.checked_on)} · {s.living} of {s.inspected} alive ·{" "}
               {s.survival_percent == null
                 ? "Partial check"
                 : s.survival_percent.toFixed(1) + "%"}
+              {" · " + (s.inspected - s.living) + " dead among inspected"}
+              {s.health && " · " + s.health}
+              {s.height_m && " · Height " + s.height_m + " m"}
+              {s.canopy_m && " · Crown " + s.canopy_m + " m"}
+              {s.replacements != null && " · Replacements " + s.replacements}
+              {s.care && " · " + s.care}
             </p>
           ))}
           {drive.approved && (
@@ -194,6 +237,7 @@ function DriveView({
   base,
   city,
   session,
+  signIn,
   expire,
   initialArea,
   initialSpot,
@@ -205,6 +249,7 @@ function DriveView({
   wards: Ward[];
   change: (t: Tab, message?: string) => void;
 }) {
+  const activity = useParticipation(base, session, tab);
   const params = new URLSearchParams(location.search);
   const areaParam = params.get("area");
   const statusParam = params.get("status") ?? "";
@@ -363,6 +408,7 @@ function DriveView({
           </button>
         </div>
       )}
+      <Participation activity={activity} names={names} />
       {message && (
         <p role="status" className="notice">
           {message}
@@ -491,6 +537,20 @@ function DriveView({
                         </>
                       )}
                     </div>
+                  )}
+                  <Volunteer
+                    activity={activity}
+                    drive={d}
+                    today={today}
+                    signIn={signIn}
+                  />
+                  {session && tab !== "public" && (
+                    <Photos
+                      base={base}
+                      drive={d}
+                      session={session}
+                      admin={tab === "admin"}
+                    />
                   )}
                   <Report drive={d} base={base} />
                   {tab !== "public" && (

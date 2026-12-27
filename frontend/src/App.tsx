@@ -1,7 +1,7 @@
 import type { DriveSpot } from "./SurveySpots";
 import { WardCoverage, type Publication } from "./WardCoverage";
 import { Explore } from "./Explore";
-import DrivesPage from "./DrivesPage";
+
 import type { Session } from "./driveApi";
 import Account from "./Account";
 import {
@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { Button } from "./components/ui/button";
 
+const DrivesPage = lazy(() => import("./DrivesPage"));
 const Insights = lazy(() => import("./Insights"));
 type City = { name: string; id: string; timezone: string };
 async function get(path: string, signal: AbortSignal) {
@@ -293,23 +294,35 @@ export default function App() {
           />
         </Suspense>
       ) : page === "drives" && city ? (
-        <DrivesPage
-          key={visit}
-          base={"/api/v1/cities/" + encodeURIComponent(city.id)}
-          city={city}
-          initialArea={driveArea}
-          initialSpot={driveSpot}
-          register={register}
-          session={session}
-          signIn={() => account.current?.()}
-          expire={() => update(null)}
-        />
+        <Suspense
+          fallback={
+            <main
+              role="status"
+              className="skeleton"
+              aria-label="Loading drives"
+            />
+          }
+        >
+          <DrivesPage
+            key={visit}
+            base={"/api/v1/cities/" + encodeURIComponent(city.id)}
+            city={city}
+            initialArea={driveArea}
+            initialSpot={driveSpot}
+            register={register}
+            session={session}
+            signIn={() => account.current?.()}
+            expire={() => update(null)}
+          />
+        </Suspense>
       ) : status === "ready" &&
         publication &&
         publication.municipality &&
         page !== "coverage" ? (
         <main>
           <Explore
+            session={session}
+            signIn={() => account.current?.()}
             key={visit}
             data={publication}
             requestedPeriod={period}
