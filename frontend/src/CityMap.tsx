@@ -1,3 +1,4 @@
+import type { Spot } from "./SurveySpots";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -31,6 +32,8 @@ type Props = {
   period: string;
   heat: boolean;
   active?: Ward;
+  selectedSpot?: Spot;
+  selectPin: (s: Spot) => void;
   pick: (w: Ward, point?: { lat: number; lng: number }) => void;
   about: () => void;
 };
@@ -40,6 +43,8 @@ export default function CityMap({
   data,
   heat,
   active,
+  selectedSpot,
+  selectPin,
   pick,
   about,
   period,
@@ -127,6 +132,44 @@ export default function CityMap({
       layer.remove();
     };
   }, [geo, tiles, latest, showAge, reduced]);
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !latest || !active?.candidates?.length) return;
+    const pins = L.layerGroup().addTo(m);
+    active.candidates.forEach((spot, i) => {
+      const title = "Field check spot " + (i + 1);
+      L.marker([spot.lat, spot.lon], {
+        title,
+        alt: title,
+        zIndexOffset: 1500,
+        icon: L.divIcon({
+          className:
+            "survey-pin" +
+            (spot === (selectedSpot ?? active.candidates?.[0])
+              ? " chosen"
+              : ""),
+          html: String(i + 1),
+          iconSize: [32, 32],
+          iconAnchor: [16, 16],
+        }),
+      })
+        .on("click", () => selectPin(spot))
+        .addTo(pins);
+    });
+    return () => {
+      pins.remove();
+    };
+  }, [geo, reduced, latest, active, selectedSpot, selectPin]);
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !selectedSpot || !active?.candidates?.includes(selectedSpot))
+      return;
+    // A user choosing a different numbered pin needs to distinguish nearby spots.
+    m.stop();
+    m.setView([selectedSpot.lat, selectedSpot.lon], Math.max(16, m.getZoom()), {
+      animate: false,
+    });
+  }, [selectedSpot, active]);
   // Drives are public at ward level only. Never infer a planting site.
   const open = useRef(openDrives);
   useLayoutEffect(() => {

@@ -1,3 +1,4 @@
+import { coordinates, directions, type DriveSpot } from "./SurveySpots";
 import { Temperature } from "./Temperature";
 import { useState, useEffect, useRef } from "react";
 import {
@@ -30,6 +31,7 @@ type Props = {
   city: { name: string; timezone: string };
   session: Session | null;
   initialArea: string;
+  initialSpot?: DriveSpot;
   register: boolean;
   signIn: () => void;
   expire: () => void;
@@ -82,6 +84,7 @@ function Report({ drive, base }: { drive: Drive; base: string }) {
 export default function DrivesPage(props: Props) {
   const { base, city, session, signIn, initialArea } = props;
   const [expired, setExpired] = useState(false);
+  const [spot, setSpot] = useState(props.initialSpot);
   const [tab, select] = useState<Tab>(props.register ? "new" : "public");
   const [notice, say] = useState("");
   useEffect(() => {
@@ -94,6 +97,7 @@ export default function DrivesPage(props: Props) {
     .sort((a, b) => a.name.localeCompare(b.name));
   const active = tab === "admin" && !session?.admin ? "public" : tab;
   function change(t: Tab, msg = "") {
+    if (t !== "new") setSpot(undefined);
     select(t);
     say(msg);
     window.scrollTo(0, 0);
@@ -166,6 +170,7 @@ export default function DrivesPage(props: Props) {
           <DriveView
             key={active}
             {...props}
+            initialSpot={spot}
             expire={() => {
               setExpired(true);
               props.expire();
@@ -191,6 +196,7 @@ function DriveView({
   session,
   expire,
   initialArea,
+  initialSpot,
   tab,
   wards,
   change,
@@ -367,6 +373,7 @@ function DriveView({
         <Register
           wards={wards}
           area={area}
+          initialSpot={initialSpot}
           save={save}
           close={() => change("public")}
           busy={busy}
@@ -437,6 +444,15 @@ function DriveView({
                     )}
                   </header>
                   <h2>{d.title}</h2>
+                  {tab !== "public" && d.candidate && (
+                    <a
+                      href={directions(d.candidate)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Private spot · {coordinates(d.candidate)}
+                    </a>
+                  )}
                   <p>
                     <MapPin />
                     {names.get(d.area_id)}

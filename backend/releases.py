@@ -15,7 +15,7 @@ from time import time
 
 from filelock import FileLock
 
-from . import landcover
+from . import candidates, landcover
 from .maps import METRICS, boundaries, read
 from .raster import imagery_id
 
@@ -108,6 +108,7 @@ def validate(root, config, cities, pointer):
             }
             if meta.get("land_cover") != expected_cover:
                 raise ValueError("Invalid land cover metadata")
+        candidates.validate(folder, meta, wards)
         cutoff = date.fromisoformat(meta["cutoff"])
         start, end = settings["season_start"], settings["season_end"]
         expected = {"current": cutoff}

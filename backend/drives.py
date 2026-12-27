@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from shapely.geometry import Polygon, shape
+from shapely.geometry import Point, Polygon, shape
 from sqlalchemy import (
     JSON,
     Boolean,
@@ -23,6 +23,7 @@ from sqlalchemy import (
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 
+from . import candidates
 from .auth import Admin, Current
 from .maps import LIMIT, OFFSET, S
 from .raster import change
@@ -93,7 +94,14 @@ Group = Literal["Students", "Residents", "Organisations", "Campuses"]
 CHECK_DAYS = 90
 
 
+class SurveyPoint(Strict):
+    release: str
+    id: str
+    field_verified: Literal[True]
+
+
 class Registration(Strict):
+    candidate: SurveyPoint | None = None
     participants: list[Group] = Field(default_factory=list, max_length=4)
     request_id: UUID
     title: str = Field(min_length=1, max_length=120)
@@ -161,6 +169,7 @@ def present(row, private=False):
     result["follow_up"] = follow_up(row.details) if row.approved else None
     if not private:
         result.pop("footprint", None)
+        result.pop("candidate", None)
     return result
 
 
@@ -217,9 +226,39 @@ def register(s: S, user: Current, body: Registration, db=DB):
         shape(body.footprint.model_dump())
     ):
         raise HTTPException(422, "The site must be inside the selected ward")
+    point = None
+    if body.candidate:
+        if body.candidate.release != s.publication.get("release") or not s.meta.get(
+            "screening"
+        ):
+            raise HTTPException(409, "Map updated. Select the spot again.")
+        point = next(
+            (
+                p
+                for p in candidates.load(s.folder)[body.area_id]
+                if p["id"] == body.candidate.id
+            ),
+            None,
+        )
+        if not point or (
+            body.footprint
+            and not shape(body.footprint.model_dump()).covers(
+                Point(point["lon"], point["lat"])
+            )
+        ):
+            raise HTTPException(
+                422, "Choose a spot inside the selected ward and site boundary."
+            )
     key = uuid4().hex
     details = {
         **body.model_dump(mode="json", exclude={"request_id"}),
+        "candidate": {
+            **body.candidate.model_dump(),
+            "lat": point["lat"],
+            "lon": point["lon"],
+        }
+        if point
+        else None,
         "participants": list(dict.fromkeys(body.participants)),
         "status": "planned",
         "surveys": [],

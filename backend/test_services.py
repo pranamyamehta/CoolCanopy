@@ -310,3 +310,104 @@ def test_low_ndvi_includes_ties_but_excludes_city_and_missing():
         {None: {"ndvi": {"mean": -5}}, 11: {"ndvi": {"mean": 1}}, 12: {"ndvi": None}}
     )
     assert low_vegetation(rows) == {0, 1, 11}
+
+
+def test_private_survey_point(api, tmp_path):
+    import json
+
+    from shapely.geometry import shape
+
+    from . import maps
+
+    client, root = api
+    snapshot = maps.Snapshot(ROOT / "config", tmp_path, root.split("/")[-1])
+    ward, other = list(snapshot.wards)[:2]
+    p = shape(snapshot.wards[ward]["geometry"]).representative_point()
+    snapshot.publication = {"release": "test"}
+    snapshot.meta = {"screening": True}
+    snapshot.folder = tmp_path
+    (tmp_path / "candidates.json").write_text(
+        json.dumps({ward: [{"id": "point", "lon": p.x, "lat": p.y}], other: []})
+    )
+    client.app.dependency_overrides[maps.city_snapshot] = lambda: snapshot
+    client.app.dependency_overrides[auth.identify] = lambda: auth.User("owner", False)
+    candidate = {"id": "point", "release": "test", "field_verified": True}
+    payload = {
+        "request_id": str(uuid4()),
+        "area_id": ward,
+        "target": 1,
+        "title": "Test",
+        "planned_on": date.today().isoformat(),
+        "candidate": candidate,
+    }
+    path = root + "/drives"
+    for changes, status in [
+        ({"release": "old"}, 409),
+        ({"field_verified": False}, 422),
+        ({"id": "unknown"}, 422),
+        ({"lon": 0}, 422),
+    ]:
+        assert (
+            client.post(
+                path, json=dict(payload, candidate={**candidate, **changes})
+            ).status_code
+            == status
+        )
+    assert client.post(path, json=dict(payload, area_id=other)).status_code == 422
+    response = client.post(path, json=payload)
+    assert response.status_code == 201, response.text
+    drive = response.json()
+    assert drive["candidate"]["lat"] == p.y
+    client.app.dependency_overrides[auth.identify] = lambda: auth.User("admin", True)
+    assert (
+        client.post(
+            root + "/admin/drives/" + drive["id"] + "/approve", json={"revision": 1}
+        ).status_code
+        == 200
+    )
+    public = client.get(path + "/" + drive["id"])
+    assert public.status_code == 200 and "candidate" not in public.json()
+
+
+def test_screening_manifest(tmp_path):
+    import hashlib
+    import json
+
+    from shapely.geometry import shape
+
+    from . import candidates, maps
+
+    city = maps.read(ROOT / "config/cities.json")
+    # Use an existing boundary to check coordinate order and release integrity.
+    key = city[0]["id"]
+    _, wards = maps.boundaries(ROOT / "config", key)
+    ward = next(iter(wards))
+    polygon = shape(wards[ward]["geometry"])
+    centre = polygon.representative_point()
+    point = {
+        "id": "test",
+        "temperature": 20,
+        "ndvi": 0.4,
+        "temperature_date": "2025-01-01",
+        "ndvi_date": "2025-03-31",
+        "lat": centre.y,
+        "lon": centre.x,
+    }
+    info = {"sources": candidates.SOURCES, "start": "2025-01-01", "end": "2025-03-31"}
+    path = tmp_path / "candidates.json"
+
+    def check():
+        path.write_text(json.dumps({ward: [point]}))
+        info["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+        candidates.validate(
+            tmp_path, {"screening": info, "cutoff": info["end"]}, {ward: wards[ward]}
+        )
+
+    check()
+    point["lat"] = polygon.bounds[3] + 1
+    with pytest.raises(ValueError):
+        check()
+    point["lat"] = centre.y
+    point["temperature_date"] = "2024-12-31"
+    with pytest.raises(ValueError):
+        check()

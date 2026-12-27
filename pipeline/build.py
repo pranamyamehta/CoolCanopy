@@ -508,6 +508,25 @@ def build(city, base, audit, cutoff):
         if not audit:
             validate(rows, settings, name == "current")
             if name == "current":
+                from .candidates import generate
+
+                points, screening = generate(
+                    base / name,
+                    boundary,
+                    wards,
+                    areas,
+                    grid(boundary, wards),
+                    settings.grid_crs,
+                    cutoff,
+                    tz,
+                )
+                write(base / "candidates.json", points)
+                cover_meta["screening"] = {
+                    **screening,
+                    "sha256": hashlib.sha256(
+                        (base / "candidates.json").read_bytes()
+                    ).hexdigest(),
+                }
                 write(base / "rankings.json", rankings(rows[1:]))
                 write(
                     base / "sites.json", site_rankings(base / name, settings, boundary)

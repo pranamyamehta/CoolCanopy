@@ -1,3 +1,4 @@
+import { coordinates, type DriveSpot } from "./SurveySpots";
 import { useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, Check, ShieldCheck } from "lucide-react";
 import { Button } from "./components/ui/button";
@@ -77,16 +78,19 @@ function Participants({
 export function Register({
   wards,
   area,
+  initialSpot,
   save,
   close,
   busy,
 }: {
   wards: Ward[];
   area: string;
+  initialSpot?: DriveSpot;
   save: Save;
   close: () => void;
   busy: boolean;
 }) {
+  const [spot, setSpot] = useState(initialSpot);
   const [step, go] = useState(0);
   const [id] = useState(() => crypto.randomUUID());
   const [title, setTitle] = useState("");
@@ -120,7 +124,7 @@ export function Register({
       setReading(false);
     }
   }
-  function submit(e: FormEvent) {
+  function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (step < 2) {
       go(step + 1);
@@ -130,6 +134,13 @@ export function Register({
       "/drives",
       {
         request_id: id,
+        candidate: spot
+          ? {
+              id: spot.id,
+              release: spot.release,
+              field_verified: new FormData(e.currentTarget).has("verified"),
+            }
+          : undefined,
         title: title.trim(),
         area_id: ward,
         planned_on: date,
@@ -174,10 +185,19 @@ export function Register({
               value={ward}
               change={(id) => {
                 setWard(id);
+                setSpot(undefined);
                 setBoundary(undefined);
                 setFileError("");
               }}
             />
+            {spot && (
+              <div className="notice">
+                Private spot · {coordinates(spot)}{" "}
+                <button type="button" onClick={() => setSpot(undefined)}>
+                  Remove spot
+                </button>
+              </div>
+            )}
             <details>
               <summary>Site boundary (optional)</summary>
               <p>
@@ -245,6 +265,13 @@ export function Register({
               {target} trees planned
             </p>
             <p>Participants · {participants.join(", ") || "Not reported"}</p>
+            {spot && (
+              <label className="verified-spot">
+                <input type="checkbox" name="verified" required />I inspected{" "}
+                {coordinates(spot)} and obtained planting permission. Only I and
+                admins can see this drive’s exact spot.
+              </label>
+            )}
             {boundary && <p>Private boundary · {boundary.name}</p>}
             <div className="notice">
               After approval, the drive name, ward, participant types, dates and
