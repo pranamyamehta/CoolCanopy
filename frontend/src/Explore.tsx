@@ -1,3 +1,4 @@
+import { SurveySpots, type DriveSpot, type Spot } from "./SurveySpots";
 import { PixelReading } from "./PixelReading";
 import { useList, type Drive, statuses } from "./driveApi";
 import { Count, Timeline } from "./Motion";
@@ -285,11 +286,11 @@ function Priorities({
         <Sites data={data} />
       ) : (
         <details>
-          <summary>Why wards instead of exact sites?</summary>
+          <summary>How do I find potential sites?</summary>
           <p>
-            We need verified, openly licensed outlines of land available for
-            planting. Check ownership, utilities, soil and space for roots on
-            site.
+            Select a ward for possible field checks. Confirmed sites need
+            verified outlines of land available for planting. Check ownership,
+            utilities, soil and space for roots on site.
           </p>
         </details>
       )}
@@ -330,7 +331,12 @@ export function Explore({
   setHeat: (v: boolean) => void;
   about: () => void;
   ranked: boolean;
-  navigate: (page: string, area?: string, register?: boolean) => void;
+  navigate: (
+    page: string,
+    area?: string,
+    register?: boolean,
+    spot?: DriveSpot,
+  ) => void;
 }) {
   const reports = useList<Drive>(data.base + "/drives");
   const period = data.period;
@@ -340,10 +346,22 @@ export function Explore({
   );
   const [collapsed, collapse] = useState(false);
   const active = data.wards.find((w) => w.id === id);
+  const [point, setPoint] = useState<{ lat: number; lng: number }>();
+  const [chosen, choose] = useState<Spot>();
+  const selectedSpot = active?.candidates?.find((s) => s === chosen);
+  const selectPin = useCallback((spot: Spot) => {
+    setPoint(undefined);
+    choose(spot);
+    collapse(false);
+    requestAnimationFrame(() =>
+      document
+        .getElementById("survey-title")
+        ?.scrollIntoView({ block: "nearest" }),
+    );
+  }, []);
   const local = reports.items?.filter(
     (d) => d.approved && d.area_id === active?.id,
   );
-  const [point, setPoint] = useState<{ lat: number; lng: number }>();
   const pixelURL =
     point && period === "current" && requestedPeriod === period
       ? data.base +
@@ -357,6 +375,7 @@ export function Explore({
       : "";
   const pick = useCallback(
     (ward: Ward, location?: { lat: number; lng: number }) => {
+      choose(undefined);
       setPoint(location);
       select(ward.id);
       collapse(false);
@@ -395,6 +414,8 @@ export function Explore({
           data={data}
           heat={heat}
           active={active}
+          selectedSpot={selectedSpot}
+          selectPin={selectPin}
           pick={pick}
           about={about}
         />
@@ -488,6 +509,21 @@ export function Explore({
                   refreshRelease={refreshRelease}
                 />
               )}
+              <SurveySpots
+                data={data}
+                ward={active}
+                selected={selectedSpot ?? active.candidates?.[0]}
+                choose={(spot) => {
+                  setPoint(undefined);
+                  choose(spot);
+                  if (matchMedia("(max-width:800px)").matches)
+                    document
+                      .querySelector(".map-wrap")
+                      ?.scrollIntoView({ block: "center" });
+                }}
+                latest={() => changePeriod("current")}
+                start={(spot) => navigate("drives", active.id, true, spot)}
+              />
               <WardCards data={data} ward={active} heat={heat} />
               <Button onClick={() => navigate("drives", active.id, true)}>
                 Register a drive here

@@ -4,6 +4,12 @@ A map-first web app for exploring urban heat, green cover and community planting
 
 FastAPI loads the published satellite data automatically. The website shows ward measurements, observation dates and coverage. The API also supports drive registration, review and seasonal comparisons. See [PLAN.md](PLAN.md) for the full scope.
 
+## Find places to check
+
+Choose **Latest**, select a ward and open **Potential planting sites**. Select a numbered spot for its coordinates, satellite readings and directions. Pins are places to inspect. Check access, safety, ecology and permission locally. When registering from a pin, confirm your visit and permission. Only the owner and administrators see which pin is attached to a drive.
+
+The first successful full **Refresh Landsat** run with this version adds the screening layer. Older releases and wards without qualifying spots show a message. Current `/areas` rows expose `candidates` when screened, with dates and sources under `/layers` → `screening`. See [the screening rules](LANDSAT.md#field-checks-inside-a-ward).
+
 ## First run on Windows, macOS or Linux
 
 1. Install [Git](https://git-scm.com/downloads), [Node.js 24 LTS](https://nodejs.org/) with npm and [uv](https://docs.astral.sh/uv/getting-started/installation/) for Python. Reopen your terminal. On Windows use Command Prompt if PowerShell blocks npm scripts.

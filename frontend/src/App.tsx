@@ -1,3 +1,4 @@
+import type { DriveSpot } from "./SurveySpots";
 import { WardCoverage, type Publication } from "./WardCoverage";
 import { Explore } from "./Explore";
 import DrivesPage from "./DrivesPage";
@@ -44,6 +45,7 @@ export default function App() {
   const [session, update] = useState<Session | null>(null);
   const account = useRef<() => void>(null);
   const [register, setRegister] = useState(false);
+  const [driveSpot, setDriveSpot] = useState<DriveSpot>();
   const [driveArea, setDriveArea] = useState("");
   const [cities, setCities] = useState<City[]>([]);
   const query = new URLSearchParams(location.search);
@@ -61,7 +63,8 @@ export default function App() {
     page === "plant" ? "current" : (query.get("period") ?? "current"),
   );
   const [visit, bump] = useState(0);
-  function navigate(view: string, area = "", start = false) {
+  function navigate(view: string, area = "", start = false, spot?: DriveSpot) {
+    setDriveSpot(spot);
     setRegister(start);
     setDriveArea(area);
     window.scrollTo(0, 0);
@@ -295,6 +298,7 @@ export default function App() {
           base={"/api/v1/cities/" + encodeURIComponent(city.id)}
           city={city}
           initialArea={driveArea}
+          initialSpot={driveSpot}
           register={register}
           session={session}
           signIn={() => account.current?.()}

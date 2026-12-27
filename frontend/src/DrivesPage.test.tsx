@@ -203,3 +203,31 @@ it("shows groups and recurring checks for approved planted drives", async () => 
     screen.getByRole("link", { name: /Calendar/ }).getAttribute("href"),
   ).toBe("/test/drives/test/checks.ics");
 });
+
+it("requires field verification and sends only a release and spot reference", () => {
+  const save = vi.fn();
+  render(
+    <Register
+      wards={[area]}
+      area="a"
+      save={save}
+      close={vi.fn()}
+      busy={false}
+      initialSpot={{ id: "test", release: "version", lat: 0, lon: 0 }}
+    />,
+  );
+  fill("Drive name", "Test record");
+  click("Continue");
+  fill("Planned date", "2025-01-01");
+  fill("Tree target", "10");
+  click("Continue");
+  click("Submit for approval");
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText(/I inspected/));
+  click("Submit for approval");
+  expect(save.mock.calls[0][1].candidate).toEqual({
+    id: "test",
+    release: "version",
+    field_verified: true,
+  });
+});

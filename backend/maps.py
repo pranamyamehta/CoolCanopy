@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from shapely.geometry import shape
 
+from . import candidates
 from .landcover import shares
 from .raster import observation, render
 
@@ -118,6 +119,9 @@ class Snapshot:
         for key, row in rows.items():
             if key is not None:
                 row["low_vegetation"] = key in low
+        if period == "current" and self.meta.get("screening"):
+            for key, points in candidates.load(self.folder).items():
+                rows[key]["candidates"] = points
         if self.meta.get("land_cover"):
             counts = read(self.folder / "land-cover.json")["counts"]
             for key, counts_row in counts.items():
@@ -154,6 +158,7 @@ def layers(s: S):
     return {
         **s.publication,
         "land_cover_source": s.meta.get("land_cover"),
+        "screening": s.meta.get("screening"),
         "sites_configured": bool(s.settings.get("sites")),
         "observations": s.rows("current")[None],
         "boundary_version": s.settings["wards"]["sha256"],
